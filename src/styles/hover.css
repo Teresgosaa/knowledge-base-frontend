@@ -1,0 +1,80 @@
+.folder-row:hover {
+  background: var(--bg-hover) !important;
+}
+
+.folder-row:hover .folder-actions {
+  opacity: 1 !important;
+}
+
+.file-row:hover {
+  background: var(--bg-hover) !important;
+}
+
+.file-row:hover .folder-actions {
+  opacity: 1 !important;
+}
+
+.icon-btn-small:hover {
+  color: var(--text-primary) !important;
+  background: var(--bg-tertiary);
+}
+
+.context-item:hover {
+  background: var(--bg-hover) !important;
+}
+
+.drop-zone:hover {
+  border-color: var(--accent-primary) !important;
+}
+
+.logout-btn:hover {
+  color: var(--accent-danger) !important;
+  background: var(--bg-tertiary);
+}
+
+.new-folder-btn:hover {
+  opacity: 0.9;
+  transform: translateY(-1px);
+}
+
+.primary-btn:hover:not(:disabled) {
+  opacity: 0.9;
+  transform: translateY(-1px);
+}
+
+.cancel-btn:hover {
+  background: var(--bg-hover) !important;
+  color: var(--text-primary) !important;
+}
+
+input:focus, textarea:focus {
+  border-color: var(--border-focus) !important;
+  box-shadow: 0 0 0 3px var(--accent-glow);
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.view-toggle-btn:hover {
+  background: var(--bg-hover) !important;
+  color: var(--text-primary) !important;
+}
+
+.filter-toggle-btn:hover {
+  background: var(--bg-hover) !important;
+  color: var(--text-primary) !important;
+}
+
+.clear-filter-btn:hover {
+  background: rgba(255,107,107,0.2) !important;
+}
+
+.refresh-btn:hover {
+  color: var(--text-primary) !important;
+  background: var(--bg-hover) !important;
+}
+
+.graph-container canvas {
+  display: block;
+}

@@ -1,0 +1,1240 @@
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { useAuth } from '../context/AuthContext';
+import {
+  LogOut, Folder, Network, Table2, Filter, X, RefreshCw, ChevronDown, MessageSquare,
+} from 'lucide-react';
+import {
+  forceSimulation, forceManyBody, forceLink, forceCenter, forceCollide,
+} from 'd3-force';
+import * as graphApi from '../api/graph';
+
+interface PopupNode {
+  id: string;
+  labels: string[];
+  properties: Record<string, unknown>;
+}
+
+interface SimNode {
+  id: string;
+  labels: string[];
+  properties: Record<string, unknown>;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  fx?: number | null;
+  fy?: number | null;
+}
+
+interface SimEdge {
+  source: SimNode | string;
+  target: SimNode | string;
+  type: string;
+}
+
+type ViewMode = 'graph' | 'table';
+
+const PALETTE = [
+  '#6c5ce7', '#00cec9', '#e17055', '#00b894', '#fdcb6e',
+  '#e84393', '#0984e3', '#d63031', '#55a3e8', '#a29bfe',
+  '#ffeaa7', '#fab1a0', '#74b9ff', '#ff7675', '#95e1d3',
+  '#f8a5c2', '#63cdda', '#cf6a87', '#786fa6', '#f19066',
+  '#3dc1d3', '#e66767', '#303952', '#c44569', '#546de5',
+];
+
+function hashStr(s: string): number {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) {
+    h = ((h << 5) - h + s.charCodeAt(i)) | 0;
+  }
+  return Math.abs(h);
+}
+
+function buildColorMap(types: string[]): Record<string, string> {
+  const map: Record<string, string> = {};
+  const sorted = [...types].sort();
+  sorted.forEach((t, i) => {
+    map[t] = PALETTE[i % PALETTE.length];
+  });
+  return map;
+}
+
+function getNodeColor(labels: string[], colorMap: Record<string, string>): string {
+  for (const label of labels) {
+    if (colorMap[label]) return colorMap[label];
+  }
+  return PALETTE[hashStr(labels[0] || 'unknown') % PALETTE.length];
+}
+
+const NODE_PAD_X = 16;
+const NODE_PAD_Y = 10;
+const NODE_LINE_H = 16;
+const NODE_FONT = '12px Inter, system-ui, sans-serif';
+const NODE_TITLE_FONT = 'bold 12px Inter, system-ui, sans-serif';
+const ARROW_SIZE = 8;
+
+function getNodeName(node: { properties?: Record<string, unknown>; id: string }): string {
+  const raw = (node.properties?.name || node.properties?.id || node.id) as string;
+  return String(raw);
+}
+
+function measureNodeWidth(ctx: CanvasRenderingContext2D, node: SimNode): number {
+  const label = node.labels[0] || 'Node';
+  const name = getNodeName(node);
+  ctx.font = NODE_TITLE_FONT;
+  const lw = ctx.measureText(label).width;
+  ctx.font = NODE_FONT;
+  const nw = ctx.measureText(name.length > 22 ? name.slice(0, 20) + '...' : name).width;
+  return Math.max(lw, nw) + NODE_PAD_X * 2;
+}
+
+const NODE_HEIGHT = NODE_PAD_Y * 2 + NODE_LINE_H * 2 + 2;
+
+function roundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number, y: number, w: number, h: number, r: number,
+) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+export default function GraphPage() {
+  const { user, logout } = useAuth();
+  const [viewMode, setViewMode] = useState<ViewMode>('graph');
+  const [entityTypes, setEntityTypes] = useState<string[]>([]);
+  const [docIds, setDocIds] = useState<string[]>([]);
+  const [selectedEntityType, setSelectedEntityType] = useState<string>('');
+  const [selectedDocId, setSelectedDocId] = useState<string>('');
+  const [docIdInput, setDocIdInput] = useState<string>('');
+  const [entityValueInput, setEntityValueInput] = useState<string>('');
+  const [selectedEntityValue, setSelectedEntityValue] = useState<string>('');
+  const [loading, setLoading] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(true);
+
+  const [nodes, setNodes] = useState<graphApi.NodeRowResponse[]>([]);
+  const [graphData, setGraphData] = useState<graphApi.GraphDataResponse | null>(null);
+
+  const colorMap = useMemo(() => buildColorMap(entityTypes), [entityTypes]);
+
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [canvasSize, setCanvasSize] = useState({ width: 800, height: 600 });
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  const simNodesRef = useRef<SimNode[]>([]);
+  const nodeWidthsRef = useRef<Record<string, number>>({});
+  const simRef = useRef<ReturnType<typeof forceSimulation<SimNode>> | null>(null);
+  const [transform, setTransform] = useState({ x: 0, y: 0, k: 1 });
+  const [isPanning, setIsPanning] = useState(false);
+  const [panStart, setPanStart] = useState({ x: 0, y: 0 });
+  const [dragNodeId, setDragNodeId] = useState<string | null>(null);
+  const [dragStartPos, setDragStartPos] = useState<{ x: number; y: number } | null>(null);
+  const [popupNode, setPopupNode] = useState<PopupNode | null>(null);
+  const [textPopup, setTextPopup] = useState<{ col: string; text: string } | null>(null);
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setPopupNode(null);
+    setGraphData(null);
+    try {
+      if (viewMode === 'table') {
+        const data = await graphApi.getNodes({
+          entity_type: selectedEntityType || undefined,
+          doc_id: selectedDocId || undefined,
+          entity_value: selectedEntityValue || undefined,
+          limit: 200,
+        });
+        setNodes(data);
+      } else {
+        const data = await graphApi.getGraph({
+          entity_type: selectedEntityType || undefined,
+          doc_id: selectedDocId || undefined,
+          entity_value: selectedEntityValue || undefined,
+          limit: 300,
+        });
+        setGraphData(data);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [viewMode, selectedEntityType, selectedDocId, selectedEntityValue]);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const [types, ids] = await Promise.all([
+          graphApi.getEntityTypes(),
+          graphApi.getDocIds(),
+        ]);
+        setEntityTypes(types);
+        setDocIds(ids);
+      } catch {
+        // noop
+      }
+    })();
+  }, []);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  useEffect(() => {
+    if (selectedEntityType) {
+      graphApi.getDocIds(selectedEntityType).then(setDocIds).catch(() => setDocIds([]));
+    } else {
+      graphApi.getDocIds().then(setDocIds).catch(() => setDocIds([]));
+    }
+  }, [selectedEntityType]);
+
+  useEffect(() => {
+    if (!containerRef.current || viewMode !== 'graph') return;
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        setCanvasSize({
+          width: entry.contentRect.width,
+          height: entry.contentRect.height,
+        });
+      }
+    });
+    observer.observe(containerRef.current);
+    return () => observer.disconnect();
+  }, [viewMode]);
+
+  const transformRef = useRef(transform);
+  transformRef.current = transform;
+
+  useEffect(() => {
+    if (!graphData || viewMode !== 'graph') return;
+
+    if (simRef.current) {
+      simRef.current.stop();
+    }
+
+    const simNodes: SimNode[] = graphData.nodes.map((n) => ({
+      id: n.id,
+      labels: n.labels,
+      properties: n.properties,
+      x: canvasSize.width / 2 + (Math.random() - 0.5) * 200,
+      y: canvasSize.height / 2 + (Math.random() - 0.5) * 200,
+      vx: 0,
+      vy: 0,
+    }));
+
+    const simEdges: SimEdge[] = graphData.edges.map((e) => ({
+      source: e.source,
+      target: e.target,
+      type: e.type,
+    }));
+
+    simNodesRef.current = simNodes;
+
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    const widths: Record<string, number> = {};
+    if (ctx) {
+      for (const n of simNodes) {
+        widths[n.id] = measureNodeWidth(ctx, n);
+      }
+    }
+    nodeWidthsRef.current = widths;
+
+    const sim = forceSimulation<SimNode>(simNodes)
+      .force('charge', forceManyBody<SimNode>().strength(-300))
+      .force('link', forceLink<SimNode, SimEdge>(simEdges).id((d) => d.id).distance(120))
+      .force('center', forceCenter(canvasSize.width / 2, canvasSize.height / 2))
+      .force('collide', forceCollide<SimNode>().radius((d) => (widths[d.id] || 80) / 2 + 20))
+      .alphaDecay(0.02)
+      .on('tick', () => {
+        drawGraphInner();
+      });
+
+    simRef.current = sim;
+
+    return () => {
+      sim.stop();
+    };
+  }, [graphData, viewMode, canvasSize]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    drawGraphInner();
+  }, [transform]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const drawGraphInner = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const simNodes = simNodesRef.current;
+    const widths = nodeWidthsRef.current;
+    if (!graphData || simNodes.length === 0) return;
+
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = canvasSize.width * dpr;
+    canvas.height = canvasSize.height * dpr;
+    ctx.scale(dpr, dpr);
+
+    ctx.clearRect(0, 0, canvasSize.width, canvasSize.height);
+    ctx.fillStyle = '#0a0a0f';
+    ctx.fillRect(0, 0, canvasSize.width, canvasSize.height);
+
+    const { x: tx, y: ty, k } = transformRef.current;
+
+    ctx.save();
+    ctx.translate(tx, ty);
+    ctx.scale(k, k);
+
+    const nodeMap = new Map<string, SimNode>();
+    for (const n of simNodes) nodeMap.set(n.id, n);
+
+    for (const edge of graphData.edges) {
+      const srcId = typeof edge.source === 'string' ? edge.source : (edge.source as SimNode).id;
+      const tgtId = typeof edge.target === 'string' ? edge.target : (edge.target as SimNode).id;
+      const from = nodeMap.get(srcId);
+      const to = nodeMap.get(tgtId);
+      if (!from || !to) continue;
+
+      const fw = widths[from.id] || 80;
+      const tw = widths[to.id] || 80;
+
+      const dx = to.x - from.x;
+      const dy = to.y - from.y;
+      const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+      const ux = dx / dist;
+      const uy = dy / dist;
+
+      const startX = from.x + ux * (fw / 2 + 4);
+      const startY = from.y + uy * (NODE_HEIGHT / 2 + 4);
+      const endX = to.x - ux * (tw / 2 + ARROW_SIZE + 4);
+      const endY = to.y - uy * (NODE_HEIGHT / 2 + ARROW_SIZE + 4);
+
+      ctx.beginPath();
+      ctx.moveTo(startX, startY);
+      ctx.lineTo(endX, endY);
+      ctx.strokeStyle = '#3a3a5e';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(endX, endY);
+      ctx.lineTo(endX - ARROW_SIZE * ux + ARROW_SIZE * 0.4 * uy, endY - ARROW_SIZE * uy - ARROW_SIZE * 0.4 * ux);
+      ctx.lineTo(endX - ARROW_SIZE * ux - ARROW_SIZE * 0.4 * uy, endY - ARROW_SIZE * uy + ARROW_SIZE * 0.4 * ux);
+      ctx.closePath();
+      ctx.fillStyle = '#3a3a5e';
+      ctx.fill();
+
+      const midX = (startX + endX) / 2;
+      const midY = (startY + endY) / 2;
+      ctx.save();
+      ctx.translate(midX, midY);
+      let angle = Math.atan2(dy, dx);
+      if (angle > Math.PI / 2 || angle < -Math.PI / 2) {
+        angle += Math.PI;
+      }
+      ctx.rotate(angle);
+      ctx.fillStyle = '#5556a0';
+      ctx.font = '10px Inter, system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText(edge.type, 0, -5);
+      ctx.restore();
+    }
+
+    for (const node of simNodes) {
+      const w = widths[node.id] || 80;
+      const h = NODE_HEIGHT;
+      const x = node.x - w / 2;
+      const y = node.y - h / 2;
+      const color = getNodeColor(node.labels, colorMap);
+
+      ctx.save();
+      ctx.shadowColor = color + '40';
+      ctx.shadowBlur = 12;
+      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetY = 2;
+      roundedRect(ctx, x, y, w, h, 8);
+      ctx.fillStyle = '#16162a';
+      ctx.fill();
+      ctx.restore();
+
+      roundedRect(ctx, x, y, w, h, 8);
+      ctx.strokeStyle = color + '80';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      const label = node.labels[0] || 'Node';
+      ctx.font = NODE_TITLE_FONT;
+      ctx.fillStyle = color;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillText(label, node.x, y + NODE_PAD_Y);
+
+      const name = getNodeName(node);
+      const shortName = name.length > 22 ? name.slice(0, 20) + '...' : name;
+      ctx.font = NODE_FONT;
+      ctx.fillStyle = '#c8c8e0';
+      ctx.fillText(shortName, node.x, y + NODE_PAD_Y + NODE_LINE_H);
+    }
+
+    ctx.restore();
+  }, [graphData, canvasSize, colorMap]);
+
+  const screenToWorld = useCallback((sx: number, sy: number) => {
+    const t = transformRef.current;
+    return {
+      x: (sx - t.x) / t.k,
+      y: (sy - t.y) / t.k,
+    };
+  }, []);
+
+  const getNodeAtScreenPos = useCallback((sx: number, sy: number): string | null => {
+    const { x, y } = screenToWorld(sx, sy);
+    const simNodes = simNodesRef.current;
+    const widths = nodeWidthsRef.current;
+    for (let i = simNodes.length - 1; i >= 0; i--) {
+      const n = simNodes[i];
+      const w = widths[n.id] || 80;
+      const h = NODE_HEIGHT;
+      if (x >= n.x - w / 2 && x <= n.x + w / 2 && y >= n.y - h / 2 && y <= n.y + h / 2) {
+        return n.id;
+      }
+    }
+    return null;
+  }, [screenToWorld]);
+
+  const handleCanvasMouseDown = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
+    const rect = canvasRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const sx = e.clientX - rect.left;
+    const sy = e.clientY - rect.top;
+    setDragStartPos({ x: e.clientX, y: e.clientY });
+
+    const nodeId = getNodeAtScreenPos(sx, sy);
+    if (nodeId) {
+      setDragNodeId(nodeId);
+      const simNode = simNodesRef.current.find((n) => n.id === nodeId);
+      if (simNode && simRef.current) {
+        simNode.fx = simNode.x;
+        simNode.fy = simNode.y;
+        simRef.current.alphaTarget(0.3).restart();
+      }
+    } else {
+      setIsPanning(true);
+      setPanStart({ x: e.clientX - transform.x, y: e.clientY - transform.y });
+    }
+  }, [getNodeAtScreenPos, transform]);
+
+  const handleCanvasMouseMove = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (dragNodeId) {
+      const rect = canvasRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const sx = e.clientX - rect.left;
+      const sy = e.clientY - rect.top;
+      const { x, y } = screenToWorld(sx, sy);
+      const simNode = simNodesRef.current.find((n) => n.id === dragNodeId);
+      if (simNode) {
+        simNode.fx = x;
+        simNode.fy = y;
+      }
+    } else if (isPanning) {
+      setTransform((prev) => ({
+        ...prev,
+        x: e.clientX - panStart.x,
+        y: e.clientY - panStart.y,
+      }));
+    }
+  }, [dragNodeId, isPanning, panStart, screenToWorld]);
+
+  const handleCanvasMouseUp = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (dragNodeId && dragStartPos) {
+      const dist = Math.sqrt(
+        (e.clientX - dragStartPos.x) ** 2 + (e.clientY - dragStartPos.y) ** 2,
+      );
+      if (dist < 5 && graphData) {
+        const node = graphData.nodes.find((n) => n.id === dragNodeId);
+        if (node) {
+          setPopupNode({
+            id: node.id,
+            labels: node.labels,
+            properties: node.properties,
+          });
+        }
+      }
+      const simNode = simNodesRef.current.find((n) => n.id === dragNodeId);
+      if (simNode) {
+        simNode.fx = null;
+        simNode.fy = null;
+      }
+      if (simRef.current) {
+        simRef.current.alphaTarget(0);
+      }
+    }
+    setDragNodeId(null);
+    setIsPanning(false);
+    setDragStartPos(null);
+  }, [dragNodeId, dragStartPos, graphData]);
+
+  const handleWheel = useCallback((e: React.WheelEvent<HTMLCanvasElement>) => {
+    e.preventDefault();
+    const rect = canvasRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const sx = e.clientX - rect.left;
+    const sy = e.clientY - rect.top;
+
+    const zoomFactor = e.deltaY < 0 ? 1.1 : 0.9;
+    setTransform((prev) => {
+      const newK = Math.max(0.1, Math.min(5, prev.k * zoomFactor));
+      const ratio = newK / prev.k;
+      return {
+        k: newK,
+        x: sx - (sx - prev.x) * ratio,
+        y: sy - (sy - prev.y) * ratio,
+      };
+    });
+  }, []);
+
+  const clearFilters = () => {
+    setSelectedEntityType('');
+    setSelectedDocId('');
+    setDocIdInput('');
+    setEntityValueInput('');
+    setSelectedEntityValue('');
+  };
+
+  const applyDocIdFilter = () => {
+    setSelectedDocId(docIdInput);
+  };
+
+  const applyEntityValueFilter = () => {
+    setSelectedEntityValue(entityValueInput);
+  };
+
+  const FIXED_COLS = ['id', 'entity_types'] as const;
+  const LONG_COLS = new Set(['description', 'text', 'content', 'body', 'summary']);
+
+  const dynamicColumns = useMemo(() => {
+    const skip = new Set(['embedding']);
+    const keySet = new Set<string>();
+    for (const node of nodes) {
+      for (const k of Object.keys(node.properties)) {
+        if (!skip.has(k)) keySet.add(k);
+      }
+    }
+    return Array.from(keySet).sort((a, b) => a.localeCompare(b));
+  }, [nodes]);
+
+  const renderTableView = () => (
+    <div style={styles.tableWrap}>
+      <div style={{ overflowX: 'auto' }}>
+        <table style={{ ...styles.table, minWidth: 'max-content' }}>
+          <thead>
+            <tr>
+              {FIXED_COLS.map((col) => (
+                <th key={col} style={styles.th}>{col === 'entity_types' ? 'Entity Types' : col.toUpperCase()}</th>
+              ))}
+              {dynamicColumns.map((col) => (
+                <th key={col} style={styles.th}>{col}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {nodes.map((node) => (
+              <tr key={node.id} style={styles.tr}>
+                <td style={styles.td}>
+                  <span style={{ ...styles.badge, background: '#1a1a2e', color: '#8888a0', fontSize: 11 }}>
+                    {node.id.slice(0, 8)}...
+                  </span>
+                </td>
+                <td style={styles.td}>
+                  <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                    {node.entity_types.map((et) => (
+                      <span key={et} style={{ ...styles.badge, background: getNodeColor([et], colorMap) + '30', color: getNodeColor([et], colorMap) }}>
+                        {et}
+                      </span>
+                    ))}
+                  </div>
+                </td>
+                {dynamicColumns.map((col) => {
+                  const val = node.properties[col];
+                  const isLong = LONG_COLS.has(col);
+                  return (
+                    <td key={col} style={styles.tdCapped}>
+                      {val != null ? (
+                        <div
+                          style={isLong ? styles.cellClampMulti : styles.cellClampSingle}
+                          tabIndex={0}
+                          role="button"
+                          onClick={() => setTextPopup({ col, text: String(val) })}
+                          onKeyDown={(e) => { if (e.key === 'Enter') setTextPopup({ col, text: String(val) }); }}
+                        >
+                          {String(val)}
+                        </div>
+                      ) : '—'}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {nodes.length === 0 && !loading && (
+        <div style={styles.emptyState}>
+          <Network size={48} style={{ color: 'var(--text-muted)' }} />
+          <p style={{ color: 'var(--text-secondary)', marginTop: 16 }}>No nodes found</p>
+        </div>
+      )}
+      {textPopup && (
+        <div style={styles.textPopupOverlay} onClick={() => setTextPopup(null)}>
+          <div style={styles.textPopupCard} onClick={(e) => e.stopPropagation()}>
+            <div style={styles.textPopupHeader}>
+              <span style={{ color: 'var(--text-primary)', fontWeight: 600, fontSize: 13 }}>{textPopup.col}</span>
+              <button onClick={() => setTextPopup(null)} style={styles.popupCloseBtn}>
+                <X size={16} />
+              </button>
+            </div>
+            <div style={styles.textPopupBody}>
+              {textPopup.text}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
+  const renderGraphView = () => (
+    <div ref={containerRef} style={styles.graphContainer}>
+      <canvas
+        ref={canvasRef}
+        width={canvasSize.width}
+        height={canvasSize.height}
+        style={{
+          width: canvasSize.width,
+          height: canvasSize.height,
+          cursor: dragNodeId ? 'grabbing' : isPanning ? 'grabbing' : 'grab',
+        }}
+        onMouseDown={handleCanvasMouseDown}
+        onMouseMove={handleCanvasMouseMove}
+        onMouseUp={handleCanvasMouseUp}
+        onMouseLeave={handleCanvasMouseUp}
+        onWheel={handleWheel}
+      />
+      {graphData && (
+        <div style={styles.graphLegend}>
+          <span style={{ color: 'var(--text-secondary)', fontSize: 12, fontWeight: 600 }}>Legend:</span>
+          {entityTypes.slice(0, 6).map((et) => (
+            <div key={et} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+              <div style={{ width: 10, height: 10, borderRadius: 2, background: getNodeColor([et], colorMap) }} />
+              <span style={{ color: 'var(--text-secondary)', fontSize: 11 }}>{et}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      {graphData && (
+        <div style={styles.graphStats}>
+          <span style={{ color: 'var(--text-secondary)', fontSize: 11 }}>
+            {graphData.nodes.length} nodes, {graphData.edges.length} edges — scroll to zoom, drag nodes to rearrange
+          </span>
+        </div>
+      )}
+      {(!graphData || graphData.nodes.length === 0) && !loading && (
+        <div style={styles.emptyState}>
+          <Network size={48} style={{ color: 'var(--text-muted)' }} />
+          <p style={{ color: 'var(--text-secondary)', marginTop: 16 }}>No graph data found</p>
+        </div>
+      )}
+      {popupNode && (
+        <div style={styles.popupOverlay} onClick={() => setPopupNode(null)}>
+          <div style={styles.popupCard} onClick={(e) => e.stopPropagation()}>
+            <div style={styles.popupHeader}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <div style={{ width: 14, height: 14, borderRadius: 2, background: getNodeColor(popupNode.labels, colorMap) }} />
+                <span style={{ color: 'var(--text-primary)', fontWeight: 700, fontSize: 14 }}>
+                  {popupNode.labels[0] || 'Node'}
+                </span>
+              </div>
+              <button onClick={() => setPopupNode(null)} style={styles.popupCloseBtn}>
+                <X size={16} />
+              </button>
+            </div>
+            <div style={styles.popupBody}>
+              <div style={styles.popupRow}>
+                <span style={styles.popupKey}>ID</span>
+                <span style={styles.popupValue}>{popupNode.id}</span>
+              </div>
+              <div style={styles.popupRow}>
+                <span style={styles.popupKey}>Labels</span>
+                <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                  {popupNode.labels.map((l) => (
+                    <span key={l} style={{ ...styles.badge, background: getNodeColor([l], colorMap) + '30', color: getNodeColor([l], colorMap) }}>
+                      {l}
+                    </span>
+                  ))}
+                </div>
+              </div>
+              {Object.entries(popupNode.properties)
+                .filter(([k]) => k !== 'embedding')
+                .map(([key, val]) => (
+                  <div key={key} style={styles.popupRow}>
+                    <span style={styles.popupKey}>{key}</span>
+                    <span style={styles.popupValue}>{String(val)}</span>
+                  </div>
+                ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <div style={styles.layout}>
+      <header style={styles.header}>
+        <div style={styles.headerLeft}>
+          <div style={styles.headerLogo}>
+            <Network size={22} />
+          </div>
+          <h1 style={styles.headerTitle}>Knowledge Graph</h1>
+        </div>
+        <div style={styles.headerRight}>
+          <a href="/" style={{ color: 'var(--text-secondary)', fontSize: 13, display: 'flex', alignItems: 'center', gap: 6, textDecoration: 'none' }}>
+            <Folder size={16} /> Folders
+          </a>
+          <a href="/chat" style={{ color: 'var(--text-secondary)', fontSize: 13, display: 'flex', alignItems: 'center', gap: 6, textDecoration: 'none' }}>
+            <MessageSquare size={16} /> Chat
+          </a>
+          <span style={styles.userName}>{user?.full_name || user?.username}</span>
+          <button onClick={logout} className="logout-btn" style={styles.logoutBtn} title="Sign out">
+            <LogOut size={18} />
+          </button>
+        </div>
+      </header>
+
+      <div style={styles.toolbar}>
+        <div style={{ display: 'flex', gap: 4, background: 'var(--bg-input)', borderRadius: 'var(--radius-sm)', padding: 3 }}>
+          <button
+            className="view-toggle-btn"
+            style={{
+              ...styles.viewToggleBtn,
+              ...(viewMode === 'graph' ? styles.viewToggleActive : {}),
+            }}
+            onClick={() => setViewMode('graph')}
+          >
+            <Network size={16} /> Graph
+          </button>
+          <button
+            className="view-toggle-btn"
+            style={{
+              ...styles.viewToggleBtn,
+              ...(viewMode === 'table' ? styles.viewToggleActive : {}),
+            }}
+            onClick={() => setViewMode('table')}
+          >
+            <Table2 size={16} /> Table
+          </button>
+        </div>
+
+        <button
+          className="filter-toggle-btn"
+          style={{ ...styles.filterToggleBtn, ...(filtersOpen ? { background: 'var(--bg-hover)' } : {}) }}
+          onClick={() => setFiltersOpen(!filtersOpen)}
+        >
+          <Filter size={16} /> Filters
+          {(selectedEntityType || selectedDocId || selectedEntityValue) && (
+            <span style={styles.filterCount}>
+              {(selectedEntityType ? 1 : 0) + (selectedDocId ? 1 : 0) + (selectedEntityValue ? 1 : 0)}
+            </span>
+          )}
+          <ChevronDown size={14} style={{ transform: filtersOpen ? 'rotate(180deg)' : 'rotate(0)', transition: 'transform 0.2s' }} />
+        </button>
+
+        {(selectedEntityType || selectedDocId || selectedEntityValue) && (
+          <button className="clear-filter-btn" style={styles.clearFilterBtn} onClick={clearFilters}>
+            <X size={14} /> Clear
+          </button>
+        )}
+
+        <div style={{ marginLeft: 'auto' }}>
+          <button className="refresh-btn" style={styles.refreshBtn} onClick={loadData} disabled={loading}>
+            <RefreshCw size={16} style={{ animation: loading ? 'spin 0.8s linear infinite' : 'none' }} />
+          </button>
+        </div>
+      </div>
+
+      {filtersOpen && (
+        <div style={styles.filterPanel}>
+          <div style={styles.filterGroup}>
+            <label style={styles.filterLabel}>Entity Type</label>
+            <select
+              value={selectedEntityType}
+              onChange={(e) => setSelectedEntityType(e.target.value)}
+              style={styles.select}
+            >
+              <option value="">All types</option>
+              {entityTypes.map((et) => (
+                <option key={et} value={et}>{et}</option>
+              ))}
+            </select>
+          </div>
+          <div style={styles.filterGroup}>
+            <label style={styles.filterLabel}>Doc ID</label>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <input
+                type="text"
+                placeholder="Enter doc_id..."
+                value={docIdInput}
+                onChange={(e) => setDocIdInput(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && applyDocIdFilter()}
+                style={{ ...styles.input, flex: 1 }}
+              />
+              <button
+                className="primary-btn"
+                style={styles.applyBtn}
+                onClick={applyDocIdFilter}
+              >
+                Apply
+              </button>
+            </div>
+            {docIds.length > 0 && (
+              <select
+                value={selectedDocId}
+                onChange={(e) => { setSelectedDocId(e.target.value); setDocIdInput(e.target.value); }}
+                style={{ ...styles.select, marginTop: 6, fontSize: 11 }}
+              >
+                <option value="">Select from existing...</option>
+                {docIds.map((id) => (
+                  <option key={id} value={id}>{id}</option>
+                ))}
+              </select>
+            )}
+          </div>
+          <div style={styles.filterGroup}>
+            <label style={styles.filterLabel}>Entity Value</label>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <input
+                type="text"
+                placeholder="Search entity name..."
+                value={entityValueInput}
+                onChange={(e) => setEntityValueInput(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && applyEntityValueFilter()}
+                style={{ ...styles.input, flex: 1 }}
+              />
+              <button
+                className="primary-btn"
+                style={styles.applyBtn}
+                onClick={applyEntityValueFilter}
+              >
+                Apply
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <main style={styles.main}>
+        {loading ? (
+          <div style={styles.emptyState}>
+            <div style={styles.spinner} />
+            <p style={{ color: 'var(--text-secondary)' }}>Loading...</p>
+          </div>
+        ) : viewMode === 'graph' ? (
+          renderGraphView()
+        ) : (
+          renderTableView()
+        )}
+      </main>
+    </div>
+  );
+}
+
+const styles: Record<string, React.CSSProperties> = {
+  layout: {
+    height: '100vh',
+    display: 'flex',
+    flexDirection: 'column',
+    background: 'var(--bg-primary)',
+  },
+  header: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: '0 24px',
+    height: 60,
+    background: 'var(--bg-secondary)',
+    borderBottom: '1px solid var(--border-primary)',
+    flexShrink: 0,
+  },
+  headerLeft: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 12,
+    minWidth: 200,
+  },
+  headerLogo: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    background: 'linear-gradient(135deg, #4ecdc4, #6c5ce7)',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    color: '#fff',
+  },
+  headerTitle: {
+    fontSize: 18,
+    fontWeight: 700,
+    color: 'var(--text-primary)',
+  },
+  headerRight: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 16,
+    minWidth: 200,
+    justifyContent: 'flex-end',
+  },
+  userName: {
+    fontSize: 14,
+    color: 'var(--text-secondary)',
+  },
+  logoutBtn: {
+    background: 'none',
+    color: 'var(--text-muted)',
+    padding: 8,
+    borderRadius: 8,
+    display: 'flex',
+    alignItems: 'center',
+    transition: 'color var(--transition), background var(--transition)',
+  },
+  toolbar: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 12,
+    padding: '12px 24px',
+    borderBottom: '1px solid var(--border-primary)',
+    background: 'var(--bg-secondary)',
+    flexShrink: 0,
+  },
+  viewToggleBtn: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 6,
+    padding: '6px 14px',
+    background: 'transparent',
+    color: 'var(--text-secondary)',
+    borderRadius: 6,
+    fontSize: 13,
+    fontWeight: 500,
+    transition: 'all var(--transition)',
+  },
+  viewToggleActive: {
+    background: 'var(--bg-tertiary)',
+    color: 'var(--text-primary)',
+  },
+  filterToggleBtn: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 6,
+    padding: '6px 14px',
+    background: 'none',
+    color: 'var(--text-secondary)',
+    borderRadius: 'var(--radius-sm)',
+    fontSize: 13,
+    fontWeight: 500,
+    transition: 'all var(--transition)',
+  },
+  filterCount: {
+    background: 'var(--accent-primary)',
+    color: '#fff',
+    borderRadius: 10,
+    width: 18,
+    height: 18,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    fontSize: 10,
+    fontWeight: 700,
+  },
+  clearFilterBtn: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 4,
+    padding: '6px 12px',
+    background: 'rgba(255,107,107,0.1)',
+    color: 'var(--accent-danger)',
+    borderRadius: 'var(--radius-sm)',
+    fontSize: 12,
+  },
+  refreshBtn: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: 36,
+    height: 36,
+    background: 'var(--bg-tertiary)',
+    color: 'var(--text-secondary)',
+    borderRadius: 'var(--radius-sm)',
+    transition: 'all var(--transition)',
+  },
+  filterPanel: {
+    display: 'flex',
+    gap: 20,
+    padding: '12px 24px',
+    borderBottom: '1px solid var(--border-primary)',
+    background: 'var(--bg-card)',
+    flexShrink: 0,
+    flexWrap: 'wrap',
+  },
+  filterGroup: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 6,
+    minWidth: 200,
+  },
+  filterLabel: {
+    fontSize: 12,
+    fontWeight: 600,
+    color: 'var(--text-muted)',
+    textTransform: 'uppercase' as const,
+    letterSpacing: 0.5,
+  },
+  select: {
+    padding: '8px 12px',
+    background: 'var(--bg-input)',
+    border: '1px solid var(--border-primary)',
+    borderRadius: 'var(--radius-sm)',
+    color: 'var(--text-primary)',
+    fontSize: 13,
+    cursor: 'pointer',
+  },
+  input: {
+    padding: '8px 12px',
+    background: 'var(--bg-input)',
+    border: '1px solid var(--border-primary)',
+    borderRadius: 'var(--radius-sm)',
+    color: 'var(--text-primary)',
+    fontSize: 13,
+  },
+  applyBtn: {
+    padding: '8px 16px',
+    background: 'linear-gradient(135deg, var(--accent-primary), var(--accent-secondary))',
+    borderRadius: 'var(--radius-sm)',
+    color: '#fff',
+    fontSize: 13,
+    fontWeight: 600,
+    boxShadow: 'var(--shadow-glow)',
+  },
+  main: {
+    flex: 1,
+    overflow: 'auto',
+    position: 'relative',
+  },
+  graphContainer: {
+    width: '100%',
+    height: '100%',
+    position: 'relative',
+  },
+  graphLegend: {
+    position: 'absolute',
+    top: 12,
+    right: 12,
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 4,
+    background: 'var(--bg-card)',
+    border: '1px solid var(--border-primary)',
+    borderRadius: 'var(--radius-sm)',
+    padding: '8px 12px',
+  },
+  graphStats: {
+    position: 'absolute',
+    bottom: 12,
+    left: 12,
+    background: 'var(--bg-card)',
+    border: '1px solid var(--border-primary)',
+    borderRadius: 'var(--radius-sm)',
+    padding: '6px 12px',
+  },
+  tableWrap: {
+    padding: '0 24px 24px',
+  },
+  table: {
+    width: '100%',
+    borderCollapse: 'collapse' as const,
+    marginTop: 8,
+  },
+  th: {
+    textAlign: 'left' as const,
+    padding: '10px 12px',
+    fontSize: 12,
+    fontWeight: 600,
+    color: 'var(--text-muted)',
+    textTransform: 'uppercase' as const,
+    letterSpacing: 0.5,
+    borderBottom: '1px solid var(--border-primary)',
+    background: 'var(--bg-secondary)',
+    position: 'sticky' as const,
+    top: 0,
+    zIndex: 1,
+  },
+  tr: {
+    borderBottom: '1px solid var(--border-primary)',
+    transition: 'background var(--transition)',
+  },
+  td: {
+    padding: '10px 12px',
+    fontSize: 13,
+    color: 'var(--text-secondary)',
+    verticalAlign: 'top' as const,
+  },
+  badge: {
+    display: 'inline-block',
+    padding: '2px 8px',
+    borderRadius: 10,
+    fontSize: 11,
+    fontWeight: 600,
+  },
+  emptyState: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: '64px 24px',
+    minHeight: 300,
+  },
+  spinner: {
+    width: 32,
+    height: 32,
+    border: '3px solid var(--border-primary)',
+    borderTopColor: 'var(--accent-primary)',
+    borderRadius: '50%',
+    animation: 'spin 0.8s linear infinite',
+  },
+  popupOverlay: {
+    position: 'absolute' as const,
+    inset: 0,
+    background: 'rgba(0,0,0,0.4)',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 50,
+  },
+  popupCard: {
+    background: 'var(--bg-card)',
+    border: '1px solid var(--border-primary)',
+    borderRadius: 12,
+    minWidth: 320,
+    maxWidth: 480,
+    maxHeight: '80%',
+    overflowY: 'auto' as const,
+    boxShadow: '0 20px 60px rgba(0,0,0,0.5)',
+  },
+  popupHeader: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: '14px 18px',
+    borderBottom: '1px solid var(--border-primary)',
+  },
+  popupCloseBtn: {
+    background: 'none',
+    color: 'var(--text-muted)',
+    padding: 4,
+    borderRadius: 6,
+    display: 'flex',
+    alignItems: 'center',
+    cursor: 'pointer',
+  },
+  popupBody: {
+    padding: '12px 18px 18px',
+    display: 'flex',
+    flexDirection: 'column' as const,
+    gap: 10,
+  },
+  popupRow: {
+    display: 'flex',
+    flexDirection: 'column' as const,
+    gap: 2,
+  },
+  popupKey: {
+    fontSize: 11,
+    fontWeight: 600,
+    color: 'var(--text-muted)',
+    textTransform: 'uppercase' as const,
+    letterSpacing: 0.5,
+  },
+  popupValue: {
+    fontSize: 13,
+    color: 'var(--text-secondary)',
+    wordBreak: 'break-all' as const,
+  },
+  tdCapped: {
+    padding: '10px 12px',
+    fontSize: 13,
+    color: 'var(--text-secondary)',
+    verticalAlign: 'top' as const,
+    maxWidth: 500,
+  },
+  cellClampSingle: {
+    maxWidth: 500,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap' as const,
+    cursor: 'pointer',
+  },
+  cellClampMulti: {
+    maxWidth: 500,
+    display: '-webkit-box' as const,
+    WebkitLineClamp: 3,
+    WebkitBoxOrient: 'vertical' as const,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    wordBreak: 'break-word' as const,
+    cursor: 'pointer',
+    lineHeight: 1.4,
+  },
+  textPopupOverlay: {
+    position: 'fixed' as const,
+    inset: 0,
+    background: 'rgba(0,0,0,0.5)',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 100,
+  },
+  textPopupCard: {
+    background: 'var(--bg-card)',
+    border: '1px solid var(--border-primary)',
+    borderRadius: 12,
+    width: 600,
+    maxWidth: '90vw',
+    maxHeight: '80vh',
+    display: 'flex',
+    flexDirection: 'column' as const,
+    boxShadow: '0 20px 60px rgba(0,0,0,0.5)',
+  },
+  textPopupHeader: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: '12px 18px',
+    borderBottom: '1px solid var(--border-primary)',
+    flexShrink: 0,
+  },
+  textPopupBody: {
+    padding: '14px 18px 18px',
+    fontSize: 13,
+    color: 'var(--text-secondary)',
+    lineHeight: 1.5,
+    whiteSpace: 'pre-wrap' as const,
+    wordBreak: 'break-word' as const,
+    maxHeight: 'calc(10 * 1.5em * 13 + 36px)',
+    overflowY: 'auto' as const,
+  },
+};

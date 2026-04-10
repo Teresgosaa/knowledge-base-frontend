@@ -1,0 +1,553 @@
+import { useState, useRef, useEffect } from 'react';
+import { useAuth } from '../context/AuthContext';
+import { LogOut, MessageSquare, Folder, Network, Send, Bot, User, Database, ChevronDown, ChevronUp, Trash2 } from 'lucide-react';
+import * as chatApi from '../api/chatbot';
+
+interface ChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  cypher?: string | null;
+  resultCount?: number;
+  timestamp: Date;
+}
+
+export default function ChatPage() {
+  const { user, logout } = useAuth();
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [input, setInput] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [expandedCypher, setExpandedCypher] = useState<Set<string>>(new Set());
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages]);
+
+  const handleSend = async () => {
+    const question = input.trim();
+    if (!question || loading) return;
+
+    const userMsg: ChatMessage = {
+      id: crypto.randomUUID(),
+      role: 'user',
+      content: question,
+      timestamp: new Date(),
+    };
+
+    setMessages((prev) => [...prev, userMsg]);
+    setInput('');
+    setLoading(true);
+
+    try {
+      const response = await chatApi.sendChatQuery({ question });
+
+      const assistantMsg: ChatMessage = {
+        id: crypto.randomUUID(),
+        role: 'assistant',
+        content: response.answer,
+        cypher: response.cypher,
+        resultCount: response.result_count,
+        timestamp: new Date(),
+      };
+
+      setMessages((prev) => [...prev, assistantMsg]);
+    } catch {
+      const errorMsg: ChatMessage = {
+        id: crypto.randomUUID(),
+        role: 'assistant',
+        content: 'An error occurred while processing your request. Please try again.',
+        timestamp: new Date(),
+      };
+      setMessages((prev) => [...prev, errorMsg]);
+    } finally {
+      setLoading(false);
+      inputRef.current?.focus();
+    }
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      handleSend();
+    }
+  };
+
+  const toggleCypher = (msgId: string) => {
+    setExpandedCypher((prev) => {
+      const next = new Set(prev);
+      if (next.has(msgId)) {
+        next.delete(msgId);
+      } else {
+        next.add(msgId);
+      }
+      return next;
+    });
+  };
+
+  const clearChat = () => {
+    setMessages([]);
+    setExpandedCypher(new Set());
+  };
+
+  const formatTime = (date: Date) => {
+    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  };
+
+  return (
+    <div style={styles.layout}>
+      <header style={styles.header}>
+        <div style={styles.headerLeft}>
+          <div style={styles.headerLogo}>
+            <MessageSquare size={22} />
+          </div>
+          <h1 style={styles.headerTitle}>Graph Chatbot</h1>
+        </div>
+        <div style={styles.headerRight}>
+          <a href="/" style={styles.navLink}>
+            <Folder size={16} /> Folders
+          </a>
+          <a href="/graph" style={styles.navLink}>
+            <Network size={16} /> Graph
+          </a>
+          <span style={styles.userName}>{user?.full_name || user?.username}</span>
+          <button onClick={logout} className="logout-btn" style={styles.logoutBtn} title="Sign out">
+            <LogOut size={18} />
+          </button>
+        </div>
+      </header>
+
+      <main style={styles.main}>
+        <div style={styles.chatContainer}>
+          {messages.length === 0 && (
+            <div style={styles.emptyState}>
+              <div style={styles.emptyIcon}>
+                <Bot size={48} />
+              </div>
+              <h2 style={styles.emptyTitle}>Ask about your Knowledge Graph</h2>
+              <p style={styles.emptyDesc}>
+                Query your Neo4j database using natural language. I'll translate your questions into Cypher queries and return the answers.
+              </p>
+              <div style={styles.suggestions}>
+                {[
+                  'What entity types exist in the graph?',
+                  'Show me all nodes related to contracts',
+                  'How many documents are stored?',
+                ].map((suggestion) => (
+                  <button
+                    key={suggestion}
+                    style={styles.suggestionBtn}
+                    onClick={() => { setInput(suggestion); inputRef.current?.focus(); }}
+                  >
+                    {suggestion}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div style={styles.messagesArea}>
+            {messages.map((msg) => (
+              <div
+                key={msg.id}
+                style={{
+                  ...styles.messageRow,
+                  justifyContent: msg.role === 'user' ? 'flex-end' : 'flex-start',
+                }}
+              >
+                {msg.role === 'assistant' && (
+                  <div style={styles.avatarAssistant}>
+                    <Bot size={18} />
+                  </div>
+                )}
+                <div
+                  style={{
+                    ...styles.messageBubble,
+                    ...(msg.role === 'user' ? styles.userBubble : styles.assistantBubble),
+                  }}
+                >
+                  <div style={styles.messageContent}>{msg.content}</div>
+
+                  {msg.role === 'assistant' && msg.cypher && (
+                    <div style={styles.cypherSection}>
+                      <button
+                        style={styles.cypherToggle}
+                        onClick={() => toggleCypher(msg.id)}
+                      >
+                        <Database size={12} />
+                        <span>Cypher Query</span>
+                        {msg.resultCount !== undefined && (
+                          <span style={styles.resultBadge}>{msg.resultCount} results</span>
+                        )}
+                        {expandedCypher.has(msg.id) ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                      </button>
+                      {expandedCypher.has(msg.id) && (
+                        <pre style={styles.cypherCode}>{msg.cypher}</pre>
+                      )}
+                    </div>
+                  )}
+
+                  <div style={styles.messageTime}>{formatTime(msg.timestamp)}</div>
+                </div>
+                {msg.role === 'user' && (
+                  <div style={styles.avatarUser}>
+                    <User size={18} />
+                  </div>
+                )}
+              </div>
+            ))}
+
+            {loading && (
+              <div style={{ ...styles.messageRow, justifyContent: 'flex-start' }}>
+                <div style={styles.avatarAssistant}>
+                  <Bot size={18} />
+                </div>
+                <div style={{ ...styles.messageBubble, ...styles.assistantBubble }}>
+                  <div style={styles.typingIndicator}>
+                    <span style={styles.typingDot} />
+                    <span style={{ ...styles.typingDot, animationDelay: '0.15s' }} />
+                    <span style={{ ...styles.typingDot, animationDelay: '0.3s' }} />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div ref={messagesEndRef} />
+          </div>
+
+          {messages.length > 0 && (
+            <button style={styles.clearBtn} onClick={clearChat} title="Clear chat">
+              <Trash2 size={14} /> Clear
+            </button>
+          )}
+        </div>
+      </main>
+
+      <div style={styles.inputArea}>
+        <div style={styles.inputWrapper}>
+          <textarea
+            ref={inputRef}
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={handleKeyDown}
+            placeholder="Ask a question about your knowledge graph..."
+            style={styles.textInput}
+            rows={1}
+            disabled={loading}
+          />
+          <button
+            style={{
+              ...styles.sendBtn,
+              ...(loading || !input.trim() ? styles.sendBtnDisabled : {}),
+            }}
+            onClick={handleSend}
+            disabled={loading || !input.trim()}
+          >
+            <Send size={18} />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const styles: Record<string, React.CSSProperties> = {
+  layout: {
+    height: '100vh',
+    display: 'flex',
+    flexDirection: 'column',
+    background: 'var(--bg-primary)',
+  },
+  header: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: '0 24px',
+    height: 60,
+    background: 'var(--bg-secondary)',
+    borderBottom: '1px solid var(--border-primary)',
+    flexShrink: 0,
+  },
+  headerLeft: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 12,
+    minWidth: 200,
+  },
+  headerLogo: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    background: 'linear-gradient(135deg, #4ecdc4, #6c5ce7)',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    color: '#fff',
+  },
+  headerTitle: {
+    fontSize: 18,
+    fontWeight: 700,
+    color: 'var(--text-primary)',
+  },
+  headerRight: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 16,
+    minWidth: 200,
+    justifyContent: 'flex-end',
+  },
+  navLink: {
+    color: 'var(--text-secondary)',
+    fontSize: 13,
+    display: 'flex',
+    alignItems: 'center',
+    gap: 6,
+    textDecoration: 'none',
+  },
+  userName: {
+    fontSize: 14,
+    color: 'var(--text-secondary)',
+  },
+  logoutBtn: {
+    background: 'none',
+    color: 'var(--text-muted)',
+    padding: 8,
+    borderRadius: 8,
+    display: 'flex',
+    alignItems: 'center',
+    transition: 'color var(--transition), background var(--transition)',
+  },
+  main: {
+    flex: 1,
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  chatContainer: {
+    display: 'flex',
+    flexDirection: 'column',
+    height: '100%',
+  },
+  emptyState: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: '64px 24px',
+    flex: 1,
+  },
+  emptyIcon: {
+    width: 80,
+    height: 80,
+    borderRadius: 20,
+    background: 'linear-gradient(135deg, var(--accent-primary), var(--accent-secondary))',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    color: '#fff',
+    marginBottom: 24,
+  },
+  emptyTitle: {
+    fontSize: 22,
+    fontWeight: 700,
+    color: 'var(--text-primary)',
+    marginBottom: 8,
+  },
+  emptyDesc: {
+    fontSize: 14,
+    color: 'var(--text-secondary)',
+    textAlign: 'center',
+    maxWidth: 480,
+    lineHeight: 1.6,
+    marginBottom: 32,
+  },
+  suggestions: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 8,
+    width: '100%',
+    maxWidth: 480,
+  },
+  suggestionBtn: {
+    padding: '12px 16px',
+    background: 'var(--bg-card)',
+    border: '1px solid var(--border-primary)',
+    borderRadius: 'var(--radius-sm)',
+    color: 'var(--text-secondary)',
+    fontSize: 13,
+    textAlign: 'left',
+    transition: 'all var(--transition)',
+  },
+  messagesArea: {
+    flex: 1,
+    overflowY: 'auto',
+    padding: '24px 24px 12px',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 16,
+  },
+  messageRow: {
+    display: 'flex',
+    alignItems: 'flex-end',
+    gap: 8,
+  },
+  avatarAssistant: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    background: 'linear-gradient(135deg, var(--accent-primary), var(--accent-secondary))',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    color: '#fff',
+    flexShrink: 0,
+  },
+  avatarUser: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    background: 'var(--bg-tertiary)',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    color: 'var(--text-secondary)',
+    flexShrink: 0,
+  },
+  messageBubble: {
+    maxWidth: '70%',
+    padding: '12px 16px',
+    borderRadius: 12,
+    position: 'relative' as const,
+  },
+  userBubble: {
+    background: 'linear-gradient(135deg, var(--accent-primary), var(--accent-secondary))',
+    color: '#fff',
+    borderBottomRightRadius: 4,
+  },
+  assistantBubble: {
+    background: 'var(--bg-card)',
+    border: '1px solid var(--border-primary)',
+    color: 'var(--text-primary)',
+    borderBottomLeftRadius: 4,
+  },
+  messageContent: {
+    fontSize: 14,
+    lineHeight: 1.6,
+    whiteSpace: 'pre-wrap' as const,
+    wordBreak: 'break-word' as const,
+  },
+  cypherSection: {
+    marginTop: 10,
+    borderTop: '1px solid var(--border-primary)',
+    paddingTop: 8,
+  },
+  cypherToggle: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 6,
+    background: 'none',
+    color: 'var(--text-muted)',
+    fontSize: 11,
+    padding: '4px 0',
+    width: '100%',
+  },
+  resultBadge: {
+    background: 'var(--bg-tertiary)',
+    color: 'var(--accent-info)',
+    padding: '1px 6px',
+    borderRadius: 8,
+    fontSize: 10,
+    fontWeight: 600,
+  },
+  cypherCode: {
+    marginTop: 8,
+    padding: '10px 12px',
+    background: 'var(--bg-input)',
+    border: '1px solid var(--border-primary)',
+    borderRadius: 'var(--radius-sm)',
+    color: 'var(--accent-info)',
+    fontSize: 12,
+    fontFamily: 'monospace',
+    lineHeight: 1.5,
+    overflow: 'auto',
+    maxHeight: 200,
+    margin: 0,
+    whiteSpace: 'pre-wrap' as const,
+    wordBreak: 'break-all' as const,
+  },
+  messageTime: {
+    fontSize: 10,
+    color: 'var(--text-muted)',
+    marginTop: 6,
+    textAlign: 'right' as const,
+  },
+  typingIndicator: {
+    display: 'flex',
+    gap: 4,
+    padding: '4px 0',
+  },
+  typingDot: {
+    width: 8,
+    height: 8,
+    borderRadius: '50%',
+    background: 'var(--text-muted)',
+    animation: 'blink 1.4s infinite both',
+  },
+  inputArea: {
+    padding: '16px 24px 20px',
+    borderTop: '1px solid var(--border-primary)',
+    background: 'var(--bg-secondary)',
+    flexShrink: 0,
+  },
+  inputWrapper: {
+    display: 'flex',
+    alignItems: 'flex-end',
+    gap: 8,
+    background: 'var(--bg-input)',
+    border: '1px solid var(--border-primary)',
+    borderRadius: 'var(--radius-md)',
+    padding: '8px 8px 8px 16px',
+    transition: 'border-color var(--transition)',
+  },
+  textInput: {
+    flex: 1,
+    background: 'none',
+    border: 'none',
+    color: 'var(--text-primary)',
+    fontSize: 14,
+    resize: 'none',
+    minHeight: 24,
+    maxHeight: 120,
+    lineHeight: 1.5,
+  },
+  sendBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 8,
+    background: 'linear-gradient(135deg, var(--accent-primary), var(--accent-secondary))',
+    color: '#fff',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+    transition: 'opacity var(--transition)',
+  },
+  sendBtnDisabled: {
+    opacity: 0.5,
+  },
+  clearBtn: {
+    position: 'absolute' as const,
+    top: 12,
+    right: 12,
+    display: 'flex',
+    alignItems: 'center',
+    gap: 4,
+    padding: '6px 12px',
+    background: 'var(--bg-card)',
+    border: '1px solid var(--border-primary)',
+    borderRadius: 'var(--radius-sm)',
+    color: 'var(--text-muted)',
+    fontSize: 12,
+    zIndex: 10,
+  },
+};
