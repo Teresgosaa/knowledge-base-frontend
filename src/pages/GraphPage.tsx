@@ -1,12 +1,16 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
 import {
   LogOut, Folder, Network, Table2, Filter, X, RefreshCw, ChevronDown, MessageSquare,
+  Layers, FileText, Search, ZoomIn, ZoomOut, Sun, Moon,
 } from 'lucide-react';
 import {
   forceSimulation, forceManyBody, forceLink, forceCenter, forceCollide,
 } from 'd3-force';
 import * as graphApi from '../api/graph';
+import * as layeredApi from '../api/layeredGraph';
+import type { LayerInfo, DocumentOverviewResponse, LayeredGraphNode } from '../api/layeredGraph';
 
 interface PopupNode {
   id: string;
@@ -33,6 +37,14 @@ interface SimEdge {
 }
 
 type ViewMode = 'graph' | 'table';
+type DataSource = 'flat' | 'layered';
+
+const LAYER_COLORS: Record<string, string> = {
+  document: '#6c5ce7',
+  structure: '#00cec9',
+  semantic: '#e17055',
+  evidence: '#00b894',
+};
 
 const PALETTE = [
   '#6c5ce7', '#00cec9', '#e17055', '#00b894', '#fdcb6e',
@@ -74,7 +86,7 @@ const NODE_TITLE_FONT = 'bold 12px Inter, system-ui, sans-serif';
 const ARROW_SIZE = 8;
 
 function getNodeName(node: { properties?: Record<string, unknown>; id: string }): string {
-  const raw = (node.properties?.name || node.properties?.id || node.id) as string;
+  const raw = (node.properties?.name || node.properties?.title || node.properties?.clause_id || node.properties?.id || node.id) as string;
   return String(raw);
 }
 
@@ -109,8 +121,11 @@ function roundedRect(
 
 export default function GraphPage() {
   const { user, logout } = useAuth();
+  const { theme, toggleTheme } = useTheme();
   const [viewMode, setViewMode] = useState<ViewMode>('graph');
+  const [dataSource, setDataSource] = useState<DataSource>('layered');
   const [entityTypes, setEntityTypes] = useState<string[]>([]);
+  const [entityTypeMapping, setEntityTypeMapping] = useState<Record<string, string>>({});
   const [docIds, setDocIds] = useState<string[]>([]);
   const [selectedEntityType, setSelectedEntityType] = useState<string>('');
   const [selectedDocId, setSelectedDocId] = useState<string>('');
@@ -123,7 +138,22 @@ export default function GraphPage() {
   const [nodes, setNodes] = useState<graphApi.NodeRowResponse[]>([]);
   const [graphData, setGraphData] = useState<graphApi.GraphDataResponse | null>(null);
 
-  const colorMap = useMemo(() => buildColorMap(entityTypes), [entityTypes]);
+  const [layers, setLayers] = useState<LayerInfo[]>([]);
+  const [selectedLayer, setSelectedLayer] = useState<string>('');
+  const [layeredNodeTypes, setLayeredNodeTypes] = useState<string[]>([]);
+  const [selectedLayerNodeType, setSelectedLayerNodeType] = useState<string>('');
+  const [docOverview, setDocOverview] = useState<DocumentOverviewResponse | null>(null);
+  const [searchInput, setSearchInput] = useState('');
+  const [searchResults, setSearchResults] = useState<LayeredGraphNode[]>([]);
+  const [searchOpen, setSearchOpen] = useState(false);
+
+  const allColorTypes = useMemo(() => {
+    if (dataSource === 'layered') {
+      return layeredNodeTypes.length > 0 ? layeredNodeTypes : entityTypes;
+    }
+    return entityTypes;
+  }, [dataSource, layeredNodeTypes, entityTypes]);
+  const colorMap = useMemo(() => buildColorMap(allColorTypes), [allColorTypes]);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [canvasSize, setCanvasSize] = useState({ width: 800, height: 600 });
@@ -140,59 +170,118 @@ export default function GraphPage() {
   const [popupNode, setPopupNode] = useState<PopupNode | null>(null);
   const [textPopup, setTextPopup] = useState<{ col: string; text: string } | null>(null);
 
+  const currentLayerInfo = useMemo(
+    () => layers.find((l) => l.layer_type === selectedLayer),
+    [layers, selectedLayer],
+  );
+
   const loadData = useCallback(async () => {
     setLoading(true);
     setPopupNode(null);
     setGraphData(null);
     try {
-      if (viewMode === 'table') {
-        const data = await graphApi.getNodes({
-          entity_type: selectedEntityType || undefined,
-          doc_id: selectedDocId || undefined,
-          entity_value: selectedEntityValue || undefined,
-          limit: 200,
-        });
-        setNodes(data);
+      if (dataSource === 'layered') {
+        if (viewMode === 'table') {
+          if (selectedLayer) {
+            const data = await layeredApi.getLayerNodes(selectedLayer, {
+              doc_id: selectedDocId || undefined,
+              node_type: selectedLayerNodeType || undefined,
+              limit: 200,
+            });
+            const mapped: graphApi.NodeRowResponse[] = data.map((n) => ({
+              id: n.id,
+              entity_types: n.labels,
+              properties: n.properties,
+            }));
+            setNodes(mapped);
+          } else {
+            setNodes([]);
+          }
+        } else {
+          if (selectedLayer) {
+            const data = await layeredApi.getLayerGraph(selectedLayer, {
+              doc_id: selectedDocId || undefined,
+              node_type: selectedLayerNodeType || undefined,
+              limit: 300,
+            });
+            setGraphData({
+              nodes: data.nodes.map((n) => ({ id: n.id, labels: n.labels, properties: n.properties })),
+              edges: data.edges.map((e) => ({ source: e.source, target: e.target, type: e.type, properties: e.properties })),
+            });
+          } else {
+            setGraphData(null);
+          }
+        }
       } else {
-        const data = await graphApi.getGraph({
-          entity_type: selectedEntityType || undefined,
-          doc_id: selectedDocId || undefined,
-          entity_value: selectedEntityValue || undefined,
-          limit: 300,
-        });
-        setGraphData(data);
+        if (viewMode === 'table') {
+          const data = await graphApi.getNodes({
+            entity_type: selectedEntityType || undefined,
+            doc_id: selectedDocId || undefined,
+            entity_value: selectedEntityValue || undefined,
+            limit: 200,
+          });
+          setNodes(data);
+        } else {
+          const data = await graphApi.getGraph({
+            entity_type: selectedEntityType || undefined,
+            doc_id: selectedDocId || undefined,
+            entity_value: selectedEntityValue || undefined,
+            limit: 300,
+          });
+          setGraphData(data);
+        }
       }
     } finally {
       setLoading(false);
     }
-  }, [viewMode, selectedEntityType, selectedDocId, selectedEntityValue]);
+  }, [dataSource, viewMode, selectedLayer, selectedLayerNodeType, selectedEntityType, selectedDocId, selectedEntityValue]);
 
   useEffect(() => {
     (async () => {
       try {
-        const [types, ids] = await Promise.all([
-          graphApi.getEntityTypes(),
-          graphApi.getDocIds(),
+        const [types, ids, l, nodeTypes, layeredIds, mapping] = await Promise.all([
+          graphApi.getEntityTypes().catch(() => []),
+          graphApi.getDocIds().catch(() => []),
+          layeredApi.getLayers().catch(() => []),
+          layeredApi.getLayeredNodeTypes().catch(() => []),
+          layeredApi.getLayeredDocIds().catch(() => []),
+          graphApi.getEntityTypeMapping().catch(() => ({})),
         ]);
         setEntityTypes(types);
-        setDocIds(ids);
+        setEntityTypeMapping(mapping);
+        setLayers(l);
+        setLayeredNodeTypes(nodeTypes.map((nt) => nt.node_type));
+        if (l.length > 0 && !selectedLayer) {
+          setSelectedLayer(l[0].layer_type);
+        }
+        setDocIds([...new Set([...ids, ...layeredIds])].sort());
       } catch {
         // noop
       }
     })();
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     loadData();
   }, [loadData]);
 
   useEffect(() => {
-    if (selectedEntityType) {
-      graphApi.getDocIds(selectedEntityType).then(setDocIds).catch(() => setDocIds([]));
-    } else {
-      graphApi.getDocIds().then(setDocIds).catch(() => setDocIds([]));
+    if (dataSource === 'flat') {
+      if (selectedEntityType) {
+        graphApi.getDocIds(selectedEntityType).then(setDocIds).catch(() => setDocIds([]));
+      } else {
+        graphApi.getDocIds().then(setDocIds).catch(() => setDocIds([]));
+      }
     }
-  }, [selectedEntityType]);
+  }, [selectedEntityType, dataSource]);
+
+  useEffect(() => {
+    if (selectedDocId && dataSource === 'layered') {
+      layeredApi.getDocumentOverview(selectedDocId).then(setDocOverview).catch(() => setDocOverview(null));
+    } else {
+      setDocOverview(null);
+    }
+  }, [selectedDocId, dataSource]);
 
   useEffect(() => {
     if (!containerRef.current || viewMode !== 'graph') return;
@@ -210,6 +299,9 @@ export default function GraphPage() {
 
   const transformRef = useRef(transform);
   transformRef.current = transform;
+
+  const entityTypeMappingRef = useRef(entityTypeMapping);
+  entityTypeMappingRef.current = entityTypeMapping;
 
   useEffect(() => {
     if (!graphData || viewMode !== 'graph') return;
@@ -282,7 +374,14 @@ export default function GraphPage() {
     ctx.scale(dpr, dpr);
 
     ctx.clearRect(0, 0, canvasSize.width, canvasSize.height);
-    ctx.fillStyle = '#0a0a0f';
+    const cs = getComputedStyle(document.documentElement);
+    const canvasBg = cs.getPropertyValue('--canvas-bg').trim();
+    const nodeFill = cs.getPropertyValue('--canvas-node-fill').trim();
+    const nodeText = cs.getPropertyValue('--canvas-node-text').trim();
+    const edgeColor = cs.getPropertyValue('--canvas-edge-color').trim();
+    const edgeLabel = cs.getPropertyValue('--canvas-edge-label').trim();
+    const arrowColor = cs.getPropertyValue('--canvas-arrow').trim();
+    ctx.fillStyle = canvasBg;
     ctx.fillRect(0, 0, canvasSize.width, canvasSize.height);
 
     const { x: tx, y: ty, k } = transformRef.current;
@@ -318,7 +417,7 @@ export default function GraphPage() {
       ctx.beginPath();
       ctx.moveTo(startX, startY);
       ctx.lineTo(endX, endY);
-      ctx.strokeStyle = '#3a3a5e';
+      ctx.strokeStyle = edgeColor;
       ctx.lineWidth = 1.5;
       ctx.stroke();
 
@@ -327,7 +426,7 @@ export default function GraphPage() {
       ctx.lineTo(endX - ARROW_SIZE * ux + ARROW_SIZE * 0.4 * uy, endY - ARROW_SIZE * uy - ARROW_SIZE * 0.4 * ux);
       ctx.lineTo(endX - ARROW_SIZE * ux - ARROW_SIZE * 0.4 * uy, endY - ARROW_SIZE * uy + ARROW_SIZE * 0.4 * ux);
       ctx.closePath();
-      ctx.fillStyle = '#3a3a5e';
+      ctx.fillStyle = arrowColor;
       ctx.fill();
 
       const midX = (startX + endX) / 2;
@@ -339,7 +438,7 @@ export default function GraphPage() {
         angle += Math.PI;
       }
       ctx.rotate(angle);
-      ctx.fillStyle = '#5556a0';
+      ctx.fillStyle = edgeLabel;
       ctx.font = '10px Inter, system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'bottom';
@@ -360,7 +459,7 @@ export default function GraphPage() {
       ctx.shadowOffsetX = 0;
       ctx.shadowOffsetY = 2;
       roundedRect(ctx, x, y, w, h, 8);
-      ctx.fillStyle = '#16162a';
+      ctx.fillStyle = nodeFill;
       ctx.fill();
       ctx.restore();
 
@@ -369,7 +468,7 @@ export default function GraphPage() {
       ctx.lineWidth = 1.5;
       ctx.stroke();
 
-      const label = node.labels[0] || 'Node';
+      const label = entityTypeMappingRef.current[node.labels[0]] || node.labels[0] || 'Node';
       ctx.font = NODE_TITLE_FONT;
       ctx.fillStyle = color;
       ctx.textAlign = 'center';
@@ -379,7 +478,7 @@ export default function GraphPage() {
       const name = getNodeName(node);
       const shortName = name.length > 22 ? name.slice(0, 20) + '...' : name;
       ctx.font = NODE_FONT;
-      ctx.fillStyle = '#c8c8e0';
+      ctx.fillStyle = nodeText;
       ctx.fillText(shortName, node.x, y + NODE_PAD_Y + NODE_LINE_H);
     }
 
@@ -500,12 +599,57 @@ export default function GraphPage() {
     });
   }, []);
 
+  const handleZoomIn = useCallback(() => {
+    const cx = canvasSize.width / 2;
+    const cy = canvasSize.height / 2;
+    setTransform((prev) => {
+      const newK = Math.min(5, prev.k * 1.2);
+      const ratio = newK / prev.k;
+      return {
+        k: newK,
+        x: cx - (cx - prev.x) * ratio,
+        y: cy - (cy - prev.y) * ratio,
+      };
+    });
+  }, [canvasSize]);
+
+  const handleZoomOut = useCallback(() => {
+    const cx = canvasSize.width / 2;
+    const cy = canvasSize.height / 2;
+    setTransform((prev) => {
+      const newK = Math.max(0.1, prev.k * 0.8);
+      const ratio = newK / prev.k;
+      return {
+        k: newK,
+        x: cx - (cx - prev.x) * ratio,
+        y: cy - (cy - prev.y) * ratio,
+      };
+    });
+  }, [canvasSize]);
+
+  const handleSearch = useCallback(async () => {
+    if (!searchInput.trim()) return;
+    try {
+      const results = await layeredApi.searchLayeredGraph({
+        query: searchInput,
+        doc_id: selectedDocId || undefined,
+        node_type: selectedLayerNodeType || undefined,
+        layer: selectedLayer || undefined,
+        limit: 50,
+      });
+      setSearchResults(results);
+    } catch {
+      setSearchResults([]);
+    }
+  }, [searchInput, selectedDocId, selectedLayerNodeType, selectedLayer]);
+
   const clearFilters = () => {
     setSelectedEntityType('');
     setSelectedDocId('');
     setDocIdInput('');
     setEntityValueInput('');
     setSelectedEntityValue('');
+    setSelectedLayerNodeType('');
   };
 
   const applyDocIdFilter = () => {
@@ -517,7 +661,7 @@ export default function GraphPage() {
   };
 
   const FIXED_COLS = ['id', 'entity_types'] as const;
-  const LONG_COLS = new Set(['description', 'text', 'content', 'body', 'summary']);
+  const LONG_COLS = new Set(['description', 'text', 'content', 'body', 'summary', 'full_text', 'original_text']);
 
   const dynamicColumns = useMemo(() => {
     const skip = new Set(['embedding']);
@@ -529,6 +673,100 @@ export default function GraphPage() {
     }
     return Array.from(keySet).sort((a, b) => a.localeCompare(b));
   }, [nodes]);
+
+  const renderDocOverview = () => {
+    if (!docOverview) return null;
+    const layerColor = LAYER_COLORS.document;
+    return (
+      <div style={styles.docOverviewPanel}>
+        <div style={{ ...styles.docOverviewHeader, borderColor: layerColor + '40' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <div style={{ width: 12, height: 12, borderRadius: 3, background: layerColor }} />
+            <span style={{ color: 'var(--text-primary)', fontWeight: 700, fontSize: 13 }}>
+              {docOverview.title}
+            </span>
+          </div>
+          <button onClick={() => setDocOverview(null)} style={styles.popupCloseBtn}>
+            <X size={14} />
+          </button>
+        </div>
+        <div style={styles.docOverviewBody}>
+          <div style={styles.popupRow}>
+            <span style={styles.popupKey}>Type</span>
+            <span style={{ ...styles.badge, background: layerColor + '30', color: layerColor }}>
+              {docOverview.doc_subtype}
+            </span>
+          </div>
+          {docOverview.parties.length > 0 && (
+            <div style={styles.popupRow}>
+              <span style={styles.popupKey}>Parties</span>
+              <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                {docOverview.parties.map((p, i) => (
+                  <span key={i} style={{ ...styles.badge, background: 'var(--badge-bg)', color: 'var(--badge-text)' }}>
+                    {p.name} ({p.role})
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+          <div style={styles.popupRow}>
+            <span style={styles.popupKey}>Stats</span>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
+              {Object.entries(docOverview.stats).map(([key, val]) => (
+                <div key={key} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, padding: '2px 6px', background: 'var(--stat-bg)', borderRadius: 4 }}>
+                  <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>{key}</span>
+                  <span style={{ color: 'var(--text-secondary)', fontSize: 11, fontWeight: 600 }}>{val}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const renderSearchPanel = () => (
+    <div style={styles.searchPanel}>
+      <div style={{ display: 'flex', gap: 6 }}>
+        <input
+          type="text"
+          placeholder="Search nodes..."
+          value={searchInput}
+          onChange={(e) => setSearchInput(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
+          style={{ ...styles.input, flex: 1, fontSize: 12 }}
+        />
+        <button onClick={handleSearch} style={{ ...styles.applyBtn, padding: '6px 12px', fontSize: 12 }}>
+          <Search size={14} />
+        </button>
+      </div>
+      {searchResults.length > 0 && (
+        <div style={styles.searchResults}>
+          {searchResults.map((r) => (
+            <div
+              key={r.id}
+              style={styles.searchResultItem}
+              onClick={() => {
+                setPopupNode({ id: r.id, labels: r.labels, properties: r.properties });
+                setSearchOpen(false);
+                setSearchResults([]);
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <div style={{ width: 8, height: 8, borderRadius: 2, background: getNodeColor(r.labels, colorMap) }} />
+                <span style={{ color: 'var(--text-primary)', fontSize: 12, fontWeight: 600 }}>
+                  {entityTypeMapping[r.labels[0]] || r.labels[0] || 'Node'}
+                </span>
+              </div>
+              <span style={{ color: 'var(--text-secondary)', fontSize: 11 }}>
+                {(r.properties.name || r.properties.title || r.id) as string}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 
   const renderTableView = () => (
     <div style={styles.tableWrap}>
@@ -548,7 +786,7 @@ export default function GraphPage() {
             {nodes.map((node) => (
               <tr key={node.id} style={styles.tr}>
                 <td style={styles.td}>
-                  <span style={{ ...styles.badge, background: '#1a1a2e', color: '#8888a0', fontSize: 11 }}>
+                  <span style={{ ...styles.badge, background: 'var(--badge-bg)', color: 'var(--id-badge-color)', fontSize: 11 }}>
                     {node.id.slice(0, 8)}...
                   </span>
                 </td>
@@ -556,7 +794,7 @@ export default function GraphPage() {
                   <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                     {node.entity_types.map((et) => (
                       <span key={et} style={{ ...styles.badge, background: getNodeColor([et], colorMap) + '30', color: getNodeColor([et], colorMap) }}>
-                        {et}
+                        {entityTypeMapping[et] || et}
                       </span>
                     ))}
                   </div>
@@ -588,7 +826,9 @@ export default function GraphPage() {
       {nodes.length === 0 && !loading && (
         <div style={styles.emptyState}>
           <Network size={48} style={{ color: 'var(--text-muted)' }} />
-          <p style={{ color: 'var(--text-secondary)', marginTop: 16 }}>No nodes found</p>
+          <p style={{ color: 'var(--text-secondary)', marginTop: 16 }}>
+            {dataSource === 'layered' && !selectedLayer ? 'Select a layer to view data' : 'No nodes found'}
+          </p>
         </div>
       )}
       {textPopup && (
@@ -608,6 +848,13 @@ export default function GraphPage() {
       )}
     </div>
   );
+
+  const legendItems = useMemo(() => {
+    if (dataSource === 'layered' && selectedLayer) {
+      return currentLayerInfo?.node_types || [];
+    }
+    return allColorTypes;
+  }, [dataSource, selectedLayer, currentLayerInfo, allColorTypes]);
 
   const renderGraphView = () => (
     <div ref={containerRef} style={styles.graphContainer}>
@@ -629,10 +876,10 @@ export default function GraphPage() {
       {graphData && (
         <div style={styles.graphLegend}>
           <span style={{ color: 'var(--text-secondary)', fontSize: 12, fontWeight: 600 }}>Legend:</span>
-          {entityTypes.slice(0, 6).map((et) => (
+          {legendItems.map((et) => (
             <div key={et} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
               <div style={{ width: 10, height: 10, borderRadius: 2, background: getNodeColor([et], colorMap) }} />
-              <span style={{ color: 'var(--text-secondary)', fontSize: 11 }}>{et}</span>
+              <span style={{ color: 'var(--text-secondary)', fontSize: 11 }}>{entityTypeMapping[et] || et}</span>
             </div>
           ))}
         </div>
@@ -644,10 +891,22 @@ export default function GraphPage() {
           </span>
         </div>
       )}
+      {graphData && (
+        <div style={styles.zoomControls}>
+          <button onClick={handleZoomIn} className="zoom-btn" style={styles.zoomBtn} title="Zoom in">
+            <ZoomIn size={18} />
+          </button>
+          <button onClick={handleZoomOut} className="zoom-btn" style={styles.zoomBtn} title="Zoom out">
+            <ZoomOut size={18} />
+          </button>
+        </div>
+      )}
       {(!graphData || graphData.nodes.length === 0) && !loading && (
         <div style={styles.emptyState}>
           <Network size={48} style={{ color: 'var(--text-muted)' }} />
-          <p style={{ color: 'var(--text-secondary)', marginTop: 16 }}>No graph data found</p>
+          <p style={{ color: 'var(--text-secondary)', marginTop: 16 }}>
+            {dataSource === 'layered' && !selectedLayer ? 'Select a layer to view graph' : 'No graph data found'}
+          </p>
         </div>
       )}
       {popupNode && (
@@ -657,7 +916,7 @@ export default function GraphPage() {
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <div style={{ width: 14, height: 14, borderRadius: 2, background: getNodeColor(popupNode.labels, colorMap) }} />
                 <span style={{ color: 'var(--text-primary)', fontWeight: 700, fontSize: 14 }}>
-                  {popupNode.labels[0] || 'Node'}
+                  {entityTypeMapping[popupNode.labels[0]] || popupNode.labels[0] || 'Node'}
                 </span>
               </div>
               <button onClick={() => setPopupNode(null)} style={styles.popupCloseBtn}>
@@ -672,9 +931,9 @@ export default function GraphPage() {
               <div style={styles.popupRow}>
                 <span style={styles.popupKey}>Labels</span>
                 <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                  {popupNode.labels.map((l) => (
-                    <span key={l} style={{ ...styles.badge, background: getNodeColor([l], colorMap) + '30', color: getNodeColor([l], colorMap) }}>
-                      {l}
+                  {popupNode.labels.map((lbl) => (
+                    <span key={lbl} style={{ ...styles.badge, background: getNodeColor([lbl], colorMap) + '30', color: getNodeColor([lbl], colorMap) }}>
+                      {entityTypeMapping[lbl] || lbl}
                     </span>
                   ))}
                 </div>
@@ -694,6 +953,14 @@ export default function GraphPage() {
     </div>
   );
 
+  const activeFilterCount = [
+    selectedEntityType,
+    selectedDocId,
+    selectedEntityValue,
+    selectedLayerNodeType,
+    selectedLayer && dataSource === 'layered' ? selectedLayer : '',
+  ].filter(Boolean).length;
+
   return (
     <div style={styles.layout}>
       <header style={styles.header}>
@@ -711,6 +978,9 @@ export default function GraphPage() {
             <MessageSquare size={16} /> Chat
           </a>
           <span style={styles.userName}>{user?.full_name || user?.username}</span>
+          <button onClick={toggleTheme} style={styles.logoutBtn} title={theme === 'dark' ? 'Light mode' : 'Dark mode'}>
+            {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+          </button>
           <button onClick={logout} className="logout-btn" style={styles.logoutBtn} title="Sign out">
             <LogOut size={18} />
           </button>
@@ -721,25 +991,76 @@ export default function GraphPage() {
         <div style={{ display: 'flex', gap: 4, background: 'var(--bg-input)', borderRadius: 'var(--radius-sm)', padding: 3 }}>
           <button
             className="view-toggle-btn"
-            style={{
-              ...styles.viewToggleBtn,
-              ...(viewMode === 'graph' ? styles.viewToggleActive : {}),
-            }}
+            style={{ ...styles.viewToggleBtn, ...(viewMode === 'graph' ? styles.viewToggleActive : {}) }}
             onClick={() => setViewMode('graph')}
           >
             <Network size={16} /> Graph
           </button>
           <button
             className="view-toggle-btn"
-            style={{
-              ...styles.viewToggleBtn,
-              ...(viewMode === 'table' ? styles.viewToggleActive : {}),
-            }}
+            style={{ ...styles.viewToggleBtn, ...(viewMode === 'table' ? styles.viewToggleActive : {}) }}
             onClick={() => setViewMode('table')}
           >
             <Table2 size={16} /> Table
           </button>
         </div>
+
+        <div style={{ width: 1, height: 24, background: 'var(--border-primary)' }} />
+
+        <div style={{ display: 'flex', gap: 4, background: 'var(--bg-input)', borderRadius: 'var(--radius-sm)', padding: 3 }}>
+          <button
+            className="view-toggle-btn"
+            style={{ ...styles.viewToggleBtn, ...(dataSource === 'layered' ? styles.viewToggleActive : {}) }}
+            onClick={() => setDataSource('layered')}
+          >
+            <Layers size={16} /> Layered
+          </button>
+          <button
+            className="view-toggle-btn"
+            style={{ ...styles.viewToggleBtn, ...(dataSource === 'flat' ? styles.viewToggleActive : {}) }}
+            onClick={() => setDataSource('flat')}
+          >
+            <FileText size={16} /> Flat
+          </button>
+        </div>
+
+        {dataSource === 'layered' && layers.length > 0 && (
+          <div style={{ display: 'flex', gap: 2, overflowX: 'auto' }}>
+            {layers.map((layer) => (
+              <button
+                key={layer.layer_type}
+                onClick={() => setSelectedLayer(layer.layer_type)}
+                style={{
+                  ...styles.layerTabBtn,
+                  ...(selectedLayer === layer.layer_type ? {
+                    background: LAYER_COLORS[layer.layer_type] + '20',
+                    color: LAYER_COLORS[layer.layer_type],
+                    borderColor: LAYER_COLORS[layer.layer_type] + '60',
+                  } : {}),
+                }}
+                title={layer.description}
+              >
+                <div style={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: 2,
+                  background: selectedLayer === layer.layer_type ? LAYER_COLORS[layer.layer_type] : '#555',
+                  flexShrink: 0,
+                }} />
+                <span>{layer.name.replace(' Layer', '')}</span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {dataSource === 'layered' && (
+          <button
+            onClick={() => setSearchOpen(!searchOpen)}
+            style={{ ...styles.filterToggleBtn, ...(searchOpen ? { background: 'var(--bg-hover)' } : {}) }}
+          >
+            <Search size={16} />
+          </button>
+        )}
 
         <button
           className="filter-toggle-btn"
@@ -747,15 +1068,13 @@ export default function GraphPage() {
           onClick={() => setFiltersOpen(!filtersOpen)}
         >
           <Filter size={16} /> Filters
-          {(selectedEntityType || selectedDocId || selectedEntityValue) && (
-            <span style={styles.filterCount}>
-              {(selectedEntityType ? 1 : 0) + (selectedDocId ? 1 : 0) + (selectedEntityValue ? 1 : 0)}
-            </span>
+          {activeFilterCount > 0 && (
+            <span style={styles.filterCount}>{activeFilterCount}</span>
           )}
           <ChevronDown size={14} style={{ transform: filtersOpen ? 'rotate(180deg)' : 'rotate(0)', transition: 'transform 0.2s' }} />
         </button>
 
-        {(selectedEntityType || selectedDocId || selectedEntityValue) && (
+        {activeFilterCount > 0 && (
           <button className="clear-filter-btn" style={styles.clearFilterBtn} onClick={clearFilters}>
             <X size={14} /> Clear
           </button>
@@ -768,21 +1087,14 @@ export default function GraphPage() {
         </div>
       </div>
 
+      {searchOpen && dataSource === 'layered' && (
+        <div style={styles.searchPanelWrapper}>
+          {renderSearchPanel()}
+        </div>
+      )}
+
       {filtersOpen && (
         <div style={styles.filterPanel}>
-          <div style={styles.filterGroup}>
-            <label style={styles.filterLabel}>Entity Type</label>
-            <select
-              value={selectedEntityType}
-              onChange={(e) => setSelectedEntityType(e.target.value)}
-              style={styles.select}
-            >
-              <option value="">All types</option>
-              {entityTypes.map((et) => (
-                <option key={et} value={et}>{et}</option>
-              ))}
-            </select>
-          </div>
           <div style={styles.filterGroup}>
             <label style={styles.filterLabel}>Doc ID</label>
             <div style={{ display: 'flex', gap: 6 }}>
@@ -794,11 +1106,7 @@ export default function GraphPage() {
                 onKeyDown={(e) => e.key === 'Enter' && applyDocIdFilter()}
                 style={{ ...styles.input, flex: 1 }}
               />
-              <button
-                className="primary-btn"
-                style={styles.applyBtn}
-                onClick={applyDocIdFilter}
-              >
+              <button className="primary-btn" style={styles.applyBtn} onClick={applyDocIdFilter}>
                 Apply
               </button>
             </div>
@@ -815,26 +1123,56 @@ export default function GraphPage() {
               </select>
             )}
           </div>
-          <div style={styles.filterGroup}>
-            <label style={styles.filterLabel}>Entity Value</label>
-            <div style={{ display: 'flex', gap: 6 }}>
-              <input
-                type="text"
-                placeholder="Search entity name..."
-                value={entityValueInput}
-                onChange={(e) => setEntityValueInput(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && applyEntityValueFilter()}
-                style={{ ...styles.input, flex: 1 }}
-              />
-              <button
-                className="primary-btn"
-                style={styles.applyBtn}
-                onClick={applyEntityValueFilter}
+
+          {dataSource === 'layered' && selectedLayer && currentLayerInfo && (
+            <div style={styles.filterGroup}>
+              <label style={styles.filterLabel}>Node Type</label>
+              <select
+                value={selectedLayerNodeType}
+                onChange={(e) => setSelectedLayerNodeType(e.target.value)}
+                style={styles.select}
               >
-                Apply
-              </button>
+                <option value="">All types</option>
+                {currentLayerInfo.node_types.map((nt) => (
+                  <option key={nt} value={nt}>{nt}</option>
+                ))}
+              </select>
             </div>
-          </div>
+          )}
+
+          {dataSource === 'flat' && (
+            <>
+              <div style={styles.filterGroup}>
+                <label style={styles.filterLabel}>Entity Type</label>
+                <select
+                  value={selectedEntityType}
+                  onChange={(e) => setSelectedEntityType(e.target.value)}
+                  style={styles.select}
+                >
+                  <option value="">All types</option>
+                  {entityTypes.map((et) => (
+                    <option key={et} value={et}>{entityTypeMapping[et] || et}</option>
+                  ))}
+                </select>
+              </div>
+              <div style={styles.filterGroup}>
+                <label style={styles.filterLabel}>Entity Value</label>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <input
+                    type="text"
+                    placeholder="Search entity name..."
+                    value={entityValueInput}
+                    onChange={(e) => setEntityValueInput(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && applyEntityValueFilter()}
+                    style={{ ...styles.input, flex: 1 }}
+                  />
+                  <button className="primary-btn" style={styles.applyBtn} onClick={applyEntityValueFilter}>
+                    Apply
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
         </div>
       )}
 
@@ -845,9 +1183,15 @@ export default function GraphPage() {
             <p style={{ color: 'var(--text-secondary)' }}>Loading...</p>
           </div>
         ) : viewMode === 'graph' ? (
-          renderGraphView()
+          <div style={styles.mainContent}>
+            {renderGraphView()}
+            {docOverview && renderDocOverview()}
+          </div>
         ) : (
-          renderTableView()
+          <div style={styles.mainContent}>
+            {renderTableView()}
+            {docOverview && renderDocOverview()}
+          </div>
         )}
       </main>
     </div>
@@ -920,6 +1264,7 @@ const styles: Record<string, React.CSSProperties> = {
     borderBottom: '1px solid var(--border-primary)',
     background: 'var(--bg-secondary)',
     flexShrink: 0,
+    overflowX: 'auto',
   },
   viewToggleBtn: {
     display: 'flex',
@@ -932,10 +1277,26 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: 13,
     fontWeight: 500,
     transition: 'all var(--transition)',
+    whiteSpace: 'nowrap' as const,
   },
   viewToggleActive: {
     background: 'var(--bg-tertiary)',
     color: 'var(--text-primary)',
+  },
+  layerTabBtn: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 6,
+    padding: '5px 12px',
+    background: 'transparent',
+    color: 'var(--text-muted)',
+    borderRadius: 6,
+    fontSize: 12,
+    fontWeight: 500,
+    border: '1px solid var(--border-primary)',
+    transition: 'all var(--transition)',
+    whiteSpace: 'nowrap' as const,
+    cursor: 'pointer',
   },
   filterToggleBtn: {
     display: 'flex',
@@ -1032,10 +1393,16 @@ const styles: Record<string, React.CSSProperties> = {
   },
   main: {
     flex: 1,
-    overflow: 'auto',
+    overflow: 'hidden',
     position: 'relative',
   },
+  mainContent: {
+    display: 'flex',
+    width: '100%',
+    height: '100%',
+  },
   graphContainer: {
+    flex: 1,
     width: '100%',
     height: '100%',
     position: 'relative',
@@ -1051,6 +1418,7 @@ const styles: Record<string, React.CSSProperties> = {
     border: '1px solid var(--border-primary)',
     borderRadius: 'var(--radius-sm)',
     padding: '8px 12px',
+    zIndex: 10,
   },
   graphStats: {
     position: 'absolute',
@@ -1060,9 +1428,81 @@ const styles: Record<string, React.CSSProperties> = {
     border: '1px solid var(--border-primary)',
     borderRadius: 'var(--radius-sm)',
     padding: '6px 12px',
+    zIndex: 10,
+  },
+  zoomControls: {
+    position: 'absolute',
+    bottom: 12,
+    right: 12,
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 4,
+    zIndex: 10,
+  },
+  zoomBtn: {
+    width: 36,
+    height: 36,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    background: 'var(--bg-card)',
+    border: '1px solid var(--border-primary)',
+    borderRadius: 'var(--radius-sm)',
+    color: 'var(--text-secondary)',
+    transition: 'all var(--transition)',
+  },
+  docOverviewPanel: {
+    width: 280,
+    height: '100%',
+    background: 'var(--bg-card)',
+    borderLeft: '1px solid var(--border-primary)',
+    overflowY: 'auto',
+    flexShrink: 0,
+  },
+  docOverviewHeader: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: '12px 14px',
+    borderBottom: '1px solid var(--border-primary)',
+  },
+  docOverviewBody: {
+    padding: '10px 14px 14px',
+    display: 'flex',
+    flexDirection: 'column' as const,
+    gap: 10,
+  },
+  searchPanelWrapper: {
+    padding: '8px 24px',
+    borderBottom: '1px solid var(--border-primary)',
+    background: 'var(--bg-card)',
+  },
+  searchPanel: {
+    display: 'flex',
+    flexDirection: 'column' as const,
+    gap: 8,
+  },
+  searchResults: {
+    maxHeight: 200,
+    overflowY: 'auto',
+    display: 'flex',
+    flexDirection: 'column' as const,
+    gap: 2,
+  },
+  searchResultItem: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: '6px 10px',
+    borderRadius: 6,
+    cursor: 'pointer',
+    transition: 'background 0.15s',
+    background: 'var(--bg-input)',
   },
   tableWrap: {
+    flex: 1,
     padding: '0 24px 24px',
+    overflow: 'auto',
   },
   table: {
     width: '100%',
@@ -1107,6 +1547,7 @@ const styles: Record<string, React.CSSProperties> = {
     justifyContent: 'center',
     padding: '64px 24px',
     minHeight: 300,
+    width: '100%',
   },
   spinner: {
     width: 32,

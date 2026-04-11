@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { LogOut, MessageSquare, Folder, Network, Send, Bot, User, Database, ChevronDown, ChevronUp, Trash2 } from 'lucide-react';
+import { useTheme } from '../context/ThemeContext';
+import { LogOut, MessageSquare, Folder, Network, Send, Bot, User, Database, ChevronDown, ChevronUp, Trash2, Sun, Moon } from 'lucide-react';
 import * as chatApi from '../api/chatbot';
 
 interface ChatMessage {
@@ -14,6 +15,7 @@ interface ChatMessage {
 
 export default function ChatPage() {
   const { user, logout } = useAuth();
+  const { theme, toggleTheme } = useTheme();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
@@ -112,6 +114,9 @@ export default function ChatPage() {
             <Network size={16} /> Graph
           </a>
           <span style={styles.userName}>{user?.full_name || user?.username}</span>
+          <button onClick={toggleTheme} style={styles.themeBtn} title={theme === 'dark' ? 'Light mode' : 'Dark mode'}>
+            {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+          </button>
           <button onClick={logout} className="logout-btn" style={styles.logoutBtn} title="Sign out">
             <LogOut size={18} />
           </button>
@@ -310,6 +315,15 @@ const styles: Record<string, React.CSSProperties> = {
     color: 'var(--text-secondary)',
   },
   logoutBtn: {
+    background: 'none',
+    color: 'var(--text-muted)',
+    padding: 8,
+    borderRadius: 8,
+    display: 'flex',
+    alignItems: 'center',
+    transition: 'color var(--transition), background var(--transition)',
+  },
+  themeBtn: {
     background: 'none',
     color: 'var(--text-muted)',
     padding: 8,

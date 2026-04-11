@@ -25,6 +25,53 @@
   --radius-md: 12px;
   --radius-lg: 16px;
   --transition: 0.2s ease;
+  --canvas-bg: #0a0a0f;
+  --canvas-node-fill: #16162a;
+  --canvas-node-stroke: #3a3a5e;
+  --canvas-node-text: #c8c8e0;
+  --canvas-edge-color: #3a3a5e;
+  --canvas-edge-label: #5556a0;
+  --canvas-arrow: #3a3a5e;
+  --badge-bg: #1a1a2e;
+  --badge-text: #c8c8e0;
+  --stat-bg: #0a0a0f;
+  --id-badge-color: #8888a0;
+}
+
+[data-theme="light"] {
+  --bg-primary: #f4f5f9;
+  --bg-secondary: #ffffff;
+  --bg-tertiary: #e8eaf0;
+  --bg-card: #ffffff;
+  --bg-hover: #eef0f5;
+  --bg-input: #f0f2f7;
+  --border-primary: #d5d8e4;
+  --border-focus: #6c5ce7;
+  --text-primary: #1a1a2e;
+  --text-secondary: #5a5a72;
+  --text-muted: #9898b0;
+  --accent-primary: #6c5ce7;
+  --accent-secondary: #5a4bd6;
+  --accent-glow: rgba(108, 92, 231, 0.2);
+  --accent-success: #00b388;
+  --accent-danger: #e55555;
+  --accent-warning: #e6a830;
+  --accent-info: #3cb8b0;
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.08);
+  --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.1);
+  --shadow-lg: 0 8px 32px rgba(0, 0, 0, 0.12);
+  --shadow-glow: 0 0 20px var(--accent-glow);
+  --canvas-bg: #f0f1f5;
+  --canvas-node-fill: #ffffff;
+  --canvas-node-stroke: #c0c4d8;
+  --canvas-node-text: #2a2a3e;
+  --canvas-edge-color: #b8bcd0;
+  --canvas-edge-label: #7878a0;
+  --canvas-arrow: #b8bcd0;
+  --badge-bg: #e8eaf2;
+  --badge-text: #3a3a52;
+  --stat-bg: #e8eaf2;
+  --id-badge-color: #5a5a72;
 }
 
 *,

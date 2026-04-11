@@ -28,6 +28,10 @@ export interface EntityTypesResponse {
   entity_types: string[];
 }
 
+export interface EntityTypeMappingResponse {
+  mapping: Record<string, string>;
+}
+
 export interface DocIdsResponse {
   doc_ids: string[];
 }
@@ -43,6 +47,11 @@ export interface GraphFilters {
 export async function getEntityTypes(): Promise<string[]> {
   const res = await api.get<EntityTypesResponse>('/graph/entity-types');
   return res.data.entity_types;
+}
+
+export async function getEntityTypeMapping(): Promise<Record<string, string>> {
+  const res = await api.get<EntityTypeMappingResponse>('/graph/entity-type-mapping');
+  return res.data.mapping;
 }
 
 export async function getDocIds(entityType?: string | null): Promise<string[]> {

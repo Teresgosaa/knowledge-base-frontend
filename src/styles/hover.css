@@ -78,3 +78,8 @@ input:focus, textarea:focus {
 .graph-container canvas {
   display: block;
 }
+
+.zoom-btn:hover {
+  color: var(--text-primary) !important;
+  background: var(--bg-hover) !important;
+}

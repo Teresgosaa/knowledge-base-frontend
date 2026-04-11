@@ -1,9 +1,11 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import '../styles/hover.css';
 import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
 import {
   FolderPlus, LogOut, Folder, FileText, ChevronRight, ChevronDown,
   Upload, Download, Trash2, Edit3, X, Plus, Search, Network, Zap, RefreshCw, MessageSquare,
+  Sun, Moon,
 } from 'lucide-react';
 import * as api from '../api';
 
@@ -32,6 +34,7 @@ interface ModalState {
 
 export default function FoldersPage() {
   const { user, logout } = useAuth();
+  const { theme, toggleTheme } = useTheme();
   const [folders, setFolders] = useState<FolderNode[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -454,6 +457,9 @@ export default function FoldersPage() {
             <MessageSquare size={16} /> Chat
           </a>
           <span style={styles.userName}>{user?.full_name || user?.username}</span>
+          <button onClick={toggleTheme} style={styles.themeBtn} title={theme === 'dark' ? 'Light mode' : 'Dark mode'}>
+            {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+          </button>
           <button onClick={logout} className="logout-btn" style={styles.logoutBtn} title="Sign out">
             <LogOut size={18} />
           </button>
@@ -784,6 +790,15 @@ const styles: Record<string, React.CSSProperties> = {
     color: 'var(--text-secondary)',
   },
   logoutBtn: {
+    background: 'none',
+    color: 'var(--text-muted)',
+    padding: 8,
+    borderRadius: 8,
+    display: 'flex',
+    alignItems: 'center',
+    transition: 'color var(--transition), background var(--transition)',
+  },
+  themeBtn: {
     background: 'none',
     color: 'var(--text-muted)',
     padding: 8,
