@@ -146,6 +146,7 @@ export default function GraphPage() {
   const [searchInput, setSearchInput] = useState('');
   const [searchResults, setSearchResults] = useState<LayeredGraphNode[]>([]);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [legendFilter, setLegendFilter] = useState<Set<string>>(new Set());
 
   const allColorTypes = useMemo(() => {
     if (dataSource === 'layered') {
@@ -154,6 +155,19 @@ export default function GraphPage() {
     return entityTypes;
   }, [dataSource, layeredNodeTypes, entityTypes]);
   const colorMap = useMemo(() => buildColorMap(allColorTypes), [allColorTypes]);
+
+  const filteredGraphData = useMemo(() => {
+    if (!graphData) return null;
+    if (legendFilter.size === 0) return graphData;
+    const filteredNodes = graphData.nodes.filter((n) => n.labels.some((l) => legendFilter.has(l)));
+    const nodeIds = new Set(filteredNodes.map((n) => n.id));
+    const filteredEdges = graphData.edges.filter((e) => {
+      const srcId = typeof e.source === 'string' ? e.source : (e.source as { id: string }).id;
+      const tgtId = typeof e.target === 'string' ? e.target : (e.target as { id: string }).id;
+      return nodeIds.has(srcId) && nodeIds.has(tgtId);
+    });
+    return { nodes: filteredNodes, edges: filteredEdges };
+  }, [graphData, legendFilter]);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [canvasSize, setCanvasSize] = useState({ width: 800, height: 600 });
@@ -304,13 +318,13 @@ export default function GraphPage() {
   entityTypeMappingRef.current = entityTypeMapping;
 
   useEffect(() => {
-    if (!graphData || viewMode !== 'graph') return;
+    if (!filteredGraphData || viewMode !== 'graph') return;
 
     if (simRef.current) {
       simRef.current.stop();
     }
 
-    const simNodes: SimNode[] = graphData.nodes.map((n) => ({
+    const simNodes: SimNode[] = filteredGraphData.nodes.map((n) => ({
       id: n.id,
       labels: n.labels,
       properties: n.properties,
@@ -320,7 +334,7 @@ export default function GraphPage() {
       vy: 0,
     }));
 
-    const simEdges: SimEdge[] = graphData.edges.map((e) => ({
+    const simEdges: SimEdge[] = filteredGraphData.edges.map((e) => ({
       source: e.source,
       target: e.target,
       type: e.type,
@@ -353,7 +367,7 @@ export default function GraphPage() {
     return () => {
       sim.stop();
     };
-  }, [graphData, viewMode, canvasSize]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [filteredGraphData, viewMode, canvasSize]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     drawGraphInner();
@@ -366,7 +380,7 @@ export default function GraphPage() {
     if (!ctx) return;
     const simNodes = simNodesRef.current;
     const widths = nodeWidthsRef.current;
-    if (!graphData || simNodes.length === 0) return;
+    if (!filteredGraphData || simNodes.length === 0) return;
 
     const dpr = window.devicePixelRatio || 1;
     canvas.width = canvasSize.width * dpr;
@@ -393,7 +407,7 @@ export default function GraphPage() {
     const nodeMap = new Map<string, SimNode>();
     for (const n of simNodes) nodeMap.set(n.id, n);
 
-    for (const edge of graphData.edges) {
+    for (const edge of filteredGraphData.edges) {
       const srcId = typeof edge.source === 'string' ? edge.source : (edge.source as SimNode).id;
       const tgtId = typeof edge.target === 'string' ? edge.target : (edge.target as SimNode).id;
       const from = nodeMap.get(srcId);
@@ -483,7 +497,7 @@ export default function GraphPage() {
     }
 
     ctx.restore();
-  }, [graphData, canvasSize, colorMap]);
+  }, [filteredGraphData, canvasSize, colorMap]);
 
   const screenToWorld = useCallback((sx: number, sy: number) => {
     const t = transformRef.current;
@@ -557,7 +571,7 @@ export default function GraphPage() {
         (e.clientX - dragStartPos.x) ** 2 + (e.clientY - dragStartPos.y) ** 2,
       );
       if (dist < 5 && graphData) {
-        const node = graphData.nodes.find((n) => n.id === dragNodeId);
+        const node = filteredGraphData?.nodes.find((n) => n.id === dragNodeId);
         if (node) {
           setPopupNode({
             id: node.id,
@@ -578,7 +592,7 @@ export default function GraphPage() {
     setDragNodeId(null);
     setIsPanning(false);
     setDragStartPos(null);
-  }, [dragNodeId, dragStartPos, graphData]);
+  }, [dragNodeId, dragStartPos, filteredGraphData]);
 
   const handleWheel = useCallback((e: React.WheelEvent<HTMLCanvasElement>) => {
     e.preventDefault();
@@ -692,14 +706,14 @@ export default function GraphPage() {
         </div>
         <div style={styles.docOverviewBody}>
           <div style={styles.popupRow}>
-            <span style={styles.popupKey}>Type</span>
+            <span style={styles.popupKey}>Тип</span>
             <span style={{ ...styles.badge, background: layerColor + '30', color: layerColor }}>
               {docOverview.doc_subtype}
             </span>
           </div>
           {docOverview.parties.length > 0 && (
             <div style={styles.popupRow}>
-              <span style={styles.popupKey}>Parties</span>
+              <span style={styles.popupKey}>Стороны</span>
               <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                 {docOverview.parties.map((p, i) => (
                   <span key={i} style={{ ...styles.badge, background: 'var(--badge-bg)', color: 'var(--badge-text)' }}>
@@ -710,7 +724,7 @@ export default function GraphPage() {
             </div>
           )}
           <div style={styles.popupRow}>
-            <span style={styles.popupKey}>Stats</span>
+            <span style={styles.popupKey}>Статистика</span>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
               {Object.entries(docOverview.stats).map(([key, val]) => (
                 <div key={key} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, padding: '2px 6px', background: 'var(--stat-bg)', borderRadius: 4 }}>
@@ -730,7 +744,7 @@ export default function GraphPage() {
       <div style={{ display: 'flex', gap: 6 }}>
         <input
           type="text"
-          placeholder="Search nodes..."
+          placeholder="Поиск узлов..."
           value={searchInput}
           onChange={(e) => setSearchInput(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
@@ -775,7 +789,7 @@ export default function GraphPage() {
           <thead>
             <tr>
               {FIXED_COLS.map((col) => (
-                <th key={col} style={styles.th}>{col === 'entity_types' ? 'Entity Types' : col.toUpperCase()}</th>
+                <th key={col} style={styles.th}>{col === 'entity_types' ? 'Типы сущностей' : col.toUpperCase()}</th>
               ))}
               {dynamicColumns.map((col) => (
                 <th key={col} style={styles.th}>{col}</th>
@@ -827,7 +841,7 @@ export default function GraphPage() {
         <div style={styles.emptyState}>
           <Network size={48} style={{ color: 'var(--text-muted)' }} />
           <p style={{ color: 'var(--text-secondary)', marginTop: 16 }}>
-            {dataSource === 'layered' && !selectedLayer ? 'Select a layer to view data' : 'No nodes found'}
+            {dataSource === 'layered' && !selectedLayer ? 'Выберите слой для просмотра данных' : 'Узлы не найдены'}
           </p>
         </div>
       )}
@@ -875,37 +889,74 @@ export default function GraphPage() {
       />
       {graphData && (
         <div style={styles.graphLegend}>
-          <span style={{ color: 'var(--text-secondary)', fontSize: 12, fontWeight: 600 }}>Legend:</span>
-          {legendItems.map((et) => (
-            <div key={et} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-              <div style={{ width: 10, height: 10, borderRadius: 2, background: getNodeColor([et], colorMap) }} />
-              <span style={{ color: 'var(--text-secondary)', fontSize: 11 }}>{entityTypeMapping[et] || et}</span>
-            </div>
-          ))}
+          <span style={{ color: 'var(--text-secondary)', fontSize: 12, fontWeight: 600 }}>Легенда:</span>
+          {legendItems.map((et) => {
+            const isActive = legendFilter.size === 0 || legendFilter.has(et);
+            return (
+              <div
+                key={et}
+                onClick={() => {
+                  setLegendFilter((prev) => {
+                    const next = new Set(prev);
+                    if (next.size === 0) {
+                      next.add(et);
+                    } else if (next.has(et)) {
+                      next.delete(et);
+                      if (next.size === 0) return new Set();
+                    } else {
+                      next.add(et);
+                    }
+                    if (next.size === legendItems.length) return new Set();
+                    return next;
+                  });
+                }}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  cursor: 'pointer',
+                  opacity: isActive ? 1 : 0.35,
+                  transition: 'opacity 0.15s',
+                  userSelect: 'none' as const,
+                }}
+              >
+                <div style={{ width: 10, height: 10, borderRadius: 2, background: getNodeColor([et], colorMap) }} />
+                <span style={{ color: 'var(--text-secondary)', fontSize: 11 }}>{entityTypeMapping[et] || et}</span>
+              </div>
+            );
+          })}
+          {legendFilter.size > 0 && (
+            <button
+              onClick={() => setLegendFilter(new Set())}
+              style={{ background: 'none', border: 'none', color: 'var(--accent-primary)', fontSize: 11, cursor: 'pointer', padding: 0 }}
+            >
+              Сбросить
+            </button>
+          )}
         </div>
       )}
       {graphData && (
         <div style={styles.graphStats}>
           <span style={{ color: 'var(--text-secondary)', fontSize: 11 }}>
-            {graphData.nodes.length} nodes, {graphData.edges.length} edges — scroll to zoom, drag nodes to rearrange
+            {filteredGraphData ? filteredGraphData.nodes.length : 0} узлов, {filteredGraphData ? filteredGraphData.edges.length : 0} связей — прокрутка для масштабирования, перетаскивайте узлы
           </span>
         </div>
       )}
       {graphData && (
         <div style={styles.zoomControls}>
-          <button onClick={handleZoomIn} className="zoom-btn" style={styles.zoomBtn} title="Zoom in">
+            <button onClick={handleZoomIn} className="zoom-btn" style={styles.zoomBtn} title="Приблизить">
             <ZoomIn size={18} />
           </button>
-          <button onClick={handleZoomOut} className="zoom-btn" style={styles.zoomBtn} title="Zoom out">
+            <button onClick={handleZoomOut} className="zoom-btn" style={styles.zoomBtn} title="Отдалить">
             <ZoomOut size={18} />
           </button>
         </div>
       )}
-      {(!graphData || graphData.nodes.length === 0) && !loading && (
+      {(!filteredGraphData || filteredGraphData.nodes.length === 0) && !loading && (
         <div style={styles.emptyState}>
           <Network size={48} style={{ color: 'var(--text-muted)' }} />
           <p style={{ color: 'var(--text-secondary)', marginTop: 16 }}>
-            {dataSource === 'layered' && !selectedLayer ? 'Select a layer to view graph' : 'No graph data found'}
+            {dataSource === 'layered' && !selectedLayer ? 'Выберите слой для просмотра графа' : 'Данные графа не найдены'}
           </p>
         </div>
       )}
@@ -929,7 +980,7 @@ export default function GraphPage() {
                 <span style={styles.popupValue}>{popupNode.id}</span>
               </div>
               <div style={styles.popupRow}>
-                <span style={styles.popupKey}>Labels</span>
+                <span style={styles.popupKey}>Метки</span>
                 <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                   {popupNode.labels.map((lbl) => (
                     <span key={lbl} style={{ ...styles.badge, background: getNodeColor([lbl], colorMap) + '30', color: getNodeColor([lbl], colorMap) }}>
@@ -968,20 +1019,20 @@ export default function GraphPage() {
           <div style={styles.headerLogo}>
             <Network size={22} />
           </div>
-          <h1 style={styles.headerTitle}>Knowledge Graph</h1>
+          <h1 style={styles.headerTitle}>Граф знаний</h1>
         </div>
         <div style={styles.headerRight}>
           <a href="/" style={{ color: 'var(--text-secondary)', fontSize: 13, display: 'flex', alignItems: 'center', gap: 6, textDecoration: 'none' }}>
-            <Folder size={16} /> Folders
+            <Folder size={16} /> Папки
           </a>
           <a href="/chat" style={{ color: 'var(--text-secondary)', fontSize: 13, display: 'flex', alignItems: 'center', gap: 6, textDecoration: 'none' }}>
-            <MessageSquare size={16} /> Chat
+            <MessageSquare size={16} /> Чат
           </a>
           <span style={styles.userName}>{user?.full_name || user?.username}</span>
-          <button onClick={toggleTheme} style={styles.logoutBtn} title={theme === 'dark' ? 'Light mode' : 'Dark mode'}>
+          <button onClick={toggleTheme} style={styles.logoutBtn} title={theme === 'dark' ? 'Светлая тема' : 'Тёмная тема'}>
             {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
           </button>
-          <button onClick={logout} className="logout-btn" style={styles.logoutBtn} title="Sign out">
+          <button onClick={logout} className="logout-btn" style={styles.logoutBtn} title="Выйти">
             <LogOut size={18} />
           </button>
         </div>
@@ -994,14 +1045,14 @@ export default function GraphPage() {
             style={{ ...styles.viewToggleBtn, ...(viewMode === 'graph' ? styles.viewToggleActive : {}) }}
             onClick={() => setViewMode('graph')}
           >
-            <Network size={16} /> Graph
+            <Network size={16} /> Граф
           </button>
           <button
             className="view-toggle-btn"
             style={{ ...styles.viewToggleBtn, ...(viewMode === 'table' ? styles.viewToggleActive : {}) }}
             onClick={() => setViewMode('table')}
           >
-            <Table2 size={16} /> Table
+            <Table2 size={16} /> Таблица
           </button>
         </div>
 
@@ -1013,14 +1064,14 @@ export default function GraphPage() {
             style={{ ...styles.viewToggleBtn, ...(dataSource === 'layered' ? styles.viewToggleActive : {}) }}
             onClick={() => setDataSource('layered')}
           >
-            <Layers size={16} /> Layered
+            <Layers size={16} /> Слои
           </button>
           <button
             className="view-toggle-btn"
             style={{ ...styles.viewToggleBtn, ...(dataSource === 'flat' ? styles.viewToggleActive : {}) }}
             onClick={() => setDataSource('flat')}
           >
-            <FileText size={16} /> Flat
+            <FileText size={16} /> Плоский
           </button>
         </div>
 
@@ -1047,7 +1098,7 @@ export default function GraphPage() {
                   background: selectedLayer === layer.layer_type ? LAYER_COLORS[layer.layer_type] : '#555',
                   flexShrink: 0,
                 }} />
-                <span>{layer.name.replace(' Layer', '')}</span>
+                <span>{layer.name}</span>
               </button>
             ))}
           </div>
@@ -1067,7 +1118,7 @@ export default function GraphPage() {
           style={{ ...styles.filterToggleBtn, ...(filtersOpen ? { background: 'var(--bg-hover)' } : {}) }}
           onClick={() => setFiltersOpen(!filtersOpen)}
         >
-          <Filter size={16} /> Filters
+          <Filter size={16} /> Фильтры
           {activeFilterCount > 0 && (
             <span style={styles.filterCount}>{activeFilterCount}</span>
           )}
@@ -1076,7 +1127,7 @@ export default function GraphPage() {
 
         {activeFilterCount > 0 && (
           <button className="clear-filter-btn" style={styles.clearFilterBtn} onClick={clearFilters}>
-            <X size={14} /> Clear
+            <X size={14} /> Сбросить
           </button>
         )}
 
@@ -1096,18 +1147,18 @@ export default function GraphPage() {
       {filtersOpen && (
         <div style={styles.filterPanel}>
           <div style={styles.filterGroup}>
-            <label style={styles.filterLabel}>Doc ID</label>
+            <label style={styles.filterLabel}>ID документа</label>
             <div style={{ display: 'flex', gap: 6 }}>
               <input
                 type="text"
-                placeholder="Enter doc_id..."
+                placeholder="Введите doc_id..."
                 value={docIdInput}
                 onChange={(e) => setDocIdInput(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && applyDocIdFilter()}
                 style={{ ...styles.input, flex: 1 }}
               />
-              <button className="primary-btn" style={styles.applyBtn} onClick={applyDocIdFilter}>
-                Apply
+                <button className="primary-btn" style={styles.applyBtn} onClick={applyDocIdFilter}>
+                Применить
               </button>
             </div>
             {docIds.length > 0 && (
@@ -1116,7 +1167,7 @@ export default function GraphPage() {
                 onChange={(e) => { setSelectedDocId(e.target.value); setDocIdInput(e.target.value); }}
                 style={{ ...styles.select, marginTop: 6, fontSize: 11 }}
               >
-                <option value="">Select from existing...</option>
+                <option value="">Выберите из существующих...</option>
                 {docIds.map((id) => (
                   <option key={id} value={id}>{id}</option>
                 ))}
@@ -1126,7 +1177,7 @@ export default function GraphPage() {
 
           {dataSource === 'layered' && selectedLayer && currentLayerInfo && (
             <div style={styles.filterGroup}>
-              <label style={styles.filterLabel}>Node Type</label>
+              <label style={styles.filterLabel}>Тип узла</label>
               <select
                 value={selectedLayerNodeType}
                 onChange={(e) => setSelectedLayerNodeType(e.target.value)}
@@ -1143,31 +1194,31 @@ export default function GraphPage() {
           {dataSource === 'flat' && (
             <>
               <div style={styles.filterGroup}>
-                <label style={styles.filterLabel}>Entity Type</label>
+                <label style={styles.filterLabel}>Тип сущности</label>
                 <select
                   value={selectedEntityType}
                   onChange={(e) => setSelectedEntityType(e.target.value)}
                   style={styles.select}
                 >
-                  <option value="">All types</option>
+                <option value="">Все типы</option>
                   {entityTypes.map((et) => (
                     <option key={et} value={et}>{entityTypeMapping[et] || et}</option>
                   ))}
                 </select>
               </div>
               <div style={styles.filterGroup}>
-                <label style={styles.filterLabel}>Entity Value</label>
+                <label style={styles.filterLabel}>Значение сущности</label>
                 <div style={{ display: 'flex', gap: 6 }}>
                   <input
                     type="text"
-                    placeholder="Search entity name..."
+                    placeholder="Поиск по названию сущности..."
                     value={entityValueInput}
                     onChange={(e) => setEntityValueInput(e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && applyEntityValueFilter()}
                     style={{ ...styles.input, flex: 1 }}
                   />
                   <button className="primary-btn" style={styles.applyBtn} onClick={applyEntityValueFilter}>
-                    Apply
+                    Применить
                   </button>
                 </div>
               </div>
@@ -1180,7 +1231,7 @@ export default function GraphPage() {
         {loading ? (
           <div style={styles.emptyState}>
             <div style={styles.spinner} />
-            <p style={{ color: 'var(--text-secondary)' }}>Loading...</p>
+            <p style={{ color: 'var(--text-secondary)' }}>Загрузка...</p>
           </div>
         ) : viewMode === 'graph' ? (
           <div style={styles.mainContent}>
@@ -1419,6 +1470,8 @@ const styles: Record<string, React.CSSProperties> = {
     borderRadius: 'var(--radius-sm)',
     padding: '8px 12px',
     zIndex: 10,
+    maxHeight: 'calc(100vh - 24px)',
+    overflowY: 'auto',
   },
   graphStats: {
     position: 'absolute',

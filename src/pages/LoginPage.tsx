@@ -21,7 +21,7 @@ export default function LoginPage() {
       navigate('/', { replace: true });
     } catch (err: unknown) {
       const msg = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
-      setError(msg || 'Invalid credentials');
+      setError(msg || 'Неверные учётные данные');
     } finally {
       setLoading(false);
     }
@@ -37,32 +37,32 @@ export default function LoginPage() {
           <div style={styles.logoIcon}>
             <Database size={28} color="#fff" />
           </div>
-          <h1 style={styles.title}>Knowledge Base</h1>
-          <p style={styles.subtitle}>Sign in to your account</p>
+          <h1 style={styles.title}>База знаний</h1>
+          <p style={styles.subtitle}>Войдите в свой аккаунт</p>
         </div>
 
         {error && <div style={styles.error}>{error}</div>}
 
         <div style={styles.field}>
-          <label style={styles.label}>Username</label>
+          <label style={styles.label}>Имя пользователя</label>
           <input
             type="text"
             value={username}
             onChange={(e) => setUsername(e.target.value)}
-            placeholder="Enter your username"
+            placeholder="Введите имя пользователя"
             required
             style={styles.input}
           />
         </div>
 
         <div style={styles.field}>
-          <label style={styles.label}>Password</label>
+          <label style={styles.label}>Пароль</label>
           <div style={styles.passwordWrap}>
             <input
               type={showPassword ? 'text' : 'password'}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="Enter your password"
+              placeholder="Введите пароль"
               required
               style={{ ...styles.input, paddingRight: 44 }}
             />
@@ -82,7 +82,7 @@ export default function LoginPage() {
           ) : (
             <>
               <LogIn size={18} />
-              <span>Sign In</span>
+              <span>Войти</span>
             </>
           )}
         </button>

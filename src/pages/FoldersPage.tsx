@@ -350,7 +350,7 @@ export default function FoldersPage() {
           <button
             className="icon-btn-small"
             style={styles.iconBtnSmall}
-            title="Add subfolder"
+            title="Добавить подпапку"
             onClick={(e) => { e.stopPropagation(); openCreateFolder(node.id); }}
           >
             <FolderPlus size={14} />
@@ -358,7 +358,7 @@ export default function FoldersPage() {
           <button
             className="icon-btn-small"
             style={styles.iconBtnSmall}
-            title="Upload file"
+            title="Загрузить файл"
             onClick={(e) => { e.stopPropagation(); openUploadFile(node.id); }}
           >
             <Upload size={14} />
@@ -366,7 +366,7 @@ export default function FoldersPage() {
           <button
             className="icon-btn-small"
             style={{ ...styles.iconBtnSmall, color: 'var(--accent-secondary)' }}
-            title="Process with RAG"
+            title="Обработать через RAG"
             onClick={(e) => { e.stopPropagation(); handleRagProcess(node.id); }}
             disabled={ragProcessing}
           >
@@ -375,58 +375,58 @@ export default function FoldersPage() {
           <button
             className="icon-btn-small"
             style={styles.iconBtnSmall}
-            title="Edit"
+            title="Редактировать"
             onClick={(e) => { e.stopPropagation(); openEditFolder(node.id, node.name, node.description); }}
           >
             <Edit3 size={14} />
           </button>
-          <button
-            className="icon-btn-small"
-            style={{ ...styles.iconBtnSmall, color: 'var(--accent-danger)' }}
-            title="Delete"
-            onClick={(e) => { e.stopPropagation(); openDeleteConfirm('folder', node.id, node.name); }}
-          >
-            <Trash2 size={14} />
-          </button>
-        </div>
-      </div>
+           <button
+             className="icon-btn-small"
+             style={{ ...styles.iconBtnSmall, color: 'var(--accent-danger)' }}
+             title="Удалить"
+             onClick={(e) => { e.stopPropagation(); openDeleteConfirm('folder', node.id, node.name); }}
+           >
+             <Trash2 size={14} />
+           </button>
+         </div>
+       </div>
 
-      {node.expanded && node.loaded && (
-        <>
-          {node.files.map((file) => (
-            <div
-              key={`file-${file.id}`}
-              className="file-row"
-              style={{ ...styles.fileRow, paddingLeft: 16 + (depth + 1) * 24 }}
-              onContextMenu={(e) => {
-                e.preventDefault();
-                setContextMenu({ x: e.clientX, y: e.clientY, folderId: node.id, type: 'file', fileId: file.id });
-              }}
-            >
-              <div style={{ width: 20, flexShrink: 0 }} />
-              <FileText size={16} style={{ color: 'var(--accent-info)', flexShrink: 0 }} />
-              <span style={styles.fileName}>{file.original_name}</span>
-              <span style={styles.fileSize}>{formatSize(file.size)}</span>
-              <div className="folder-actions" style={styles.folderActions}>
-                <button className="icon-btn-small" style={styles.iconBtnSmall} title="Download" onClick={() => handleDownload(file.id, file.original_name)}>
-                  <Download size={14} />
-                </button>
-                <button
-                  className="icon-btn-small"
-                  style={{ ...styles.iconBtnSmall, color: 'var(--accent-danger)' }}
-                  title="Delete"
-                  onClick={() => openDeleteConfirm('file', file.id, file.original_name)}
-                >
-                  <Trash2 size={14} />
-                </button>
-              </div>
-            </div>
-          ))}
-          {node.children.map((child, idx) => renderFolder(child, [...path, idx], depth + 1))}
-        </>
-      )}
-    </div>
-  );
+       {node.expanded && node.loaded && (
+         <>
+           {node.files.map((file) => (
+             <div
+               key={`file-${file.id}`}
+               className="file-row"
+               style={{ ...styles.fileRow, paddingLeft: 16 + (depth + 1) * 24 }}
+               onContextMenu={(e) => {
+                 e.preventDefault();
+                 setContextMenu({ x: e.clientX, y: e.clientY, folderId: node.id, type: 'file', fileId: file.id });
+               }}
+             >
+               <div style={{ width: 20, flexShrink: 0 }} />
+               <FileText size={16} style={{ color: 'var(--accent-info)', flexShrink: 0 }} />
+               <span style={styles.fileName}>{file.original_name}</span>
+               <span style={styles.fileSize}>{formatSize(file.size)}</span>
+               <div className="folder-actions" style={styles.folderActions}>
+                 <button className="icon-btn-small" style={styles.iconBtnSmall} title="Скачать" onClick={() => handleDownload(file.id, file.original_name)}>
+                   <Download size={14} />
+                 </button>
+                 <button
+                   className="icon-btn-small"
+                   style={{ ...styles.iconBtnSmall, color: 'var(--accent-danger)' }}
+                   title="Удалить"
+                   onClick={() => openDeleteConfirm('file', file.id, file.original_name)}
+                 >
+                   <Trash2 size={14} />
+                 </button>
+               </div>
+             </div>
+           ))}
+           {node.children.map((child, idx) => renderFolder(child, [...path, idx], depth + 1))}
+         </>
+       )}
+     </div>
+   );
 
   return (
     <div style={styles.layout}>
@@ -435,14 +435,14 @@ export default function FoldersPage() {
           <div style={styles.headerLogo}>
             <Folder size={22} />
           </div>
-          <h1 style={styles.headerTitle}>Knowledge Base</h1>
+          <h1 style={styles.headerTitle}>База знаний</h1>
         </div>
         <div style={styles.headerCenter}>
           <div style={styles.searchWrap}>
             <Search size={16} style={{ color: 'var(--text-muted)' }} />
             <input
               type="text"
-              placeholder="Search folders..."
+              placeholder="Поиск папок..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               style={styles.searchInput}
@@ -451,16 +451,16 @@ export default function FoldersPage() {
         </div>
         <div style={styles.headerRight}>
           <a href="/graph" style={{ color: 'var(--text-secondary)', fontSize: 13, display: 'flex', alignItems: 'center', gap: 6, textDecoration: 'none' }}>
-            <Network size={16} /> Graph
+            <Network size={16} /> Граф
           </a>
           <a href="/chat" style={{ color: 'var(--text-secondary)', fontSize: 13, display: 'flex', alignItems: 'center', gap: 6, textDecoration: 'none' }}>
-            <MessageSquare size={16} /> Chat
+            <MessageSquare size={16} /> Чат
           </a>
           <span style={styles.userName}>{user?.full_name || user?.username}</span>
-          <button onClick={toggleTheme} style={styles.themeBtn} title={theme === 'dark' ? 'Light mode' : 'Dark mode'}>
+          <button onClick={toggleTheme} style={styles.themeBtn} title={theme === 'dark' ? 'Светлая тема' : 'Тёмная тема'}>
             {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
           </button>
-          <button onClick={logout} className="logout-btn" style={styles.logoutBtn} title="Sign out">
+          <button onClick={logout} className="logout-btn" style={styles.logoutBtn} title="Выйти">
             <LogOut size={18} />
           </button>
         </div>
@@ -469,7 +469,7 @@ export default function FoldersPage() {
       <div style={styles.toolbar}>
         <button className="new-folder-btn" style={styles.newFolderBtn} onClick={() => openCreateFolder(null)}>
           <Plus size={18} />
-          <span>New Folder</span>
+          <span>Новая папка</span>
         </button>
       </div>
 
@@ -477,13 +477,13 @@ export default function FoldersPage() {
         {loading ? (
           <div style={styles.emptyState}>
             <div style={styles.spinner} />
-            <p style={{ color: 'var(--text-secondary)' }}>Loading...</p>
+            <p style={{ color: 'var(--text-secondary)' }}>Загрузка...</p>
           </div>
         ) : filteredFolders.length === 0 ? (
           <div style={styles.emptyState}>
             <Folder size={48} style={{ color: 'var(--text-muted)' }} />
             <p style={{ color: 'var(--text-secondary)', marginTop: 16 }}>
-              {searchQuery ? 'No folders found' : 'No folders yet. Create one!'}
+              {searchQuery ? 'Папки не найдены' : 'Пока нет папок. Создайте первую!'}
             </p>
           </div>
         ) : (
@@ -505,27 +505,27 @@ export default function FoldersPage() {
           {contextMenu.type === 'folder' && (
             <>
               <button className="context-item" style={styles.contextItem} onClick={() => { openCreateFolder(contextMenu.folderId); setContextMenu(null); }}>
-                <FolderPlus size={14} /> New Subfolder
+                <FolderPlus size={14} /> Новая подпапка
               </button>
               <button className="context-item" style={styles.contextItem} onClick={() => { openUploadFile(contextMenu.folderId); setContextMenu(null); }}>
-                <Upload size={14} /> Upload File
+                <Upload size={14} /> Загрузить файл
               </button>
               <button className="context-item" style={styles.contextItem} onClick={() => { handleRagProcess(contextMenu.folderId); setContextMenu(null); }} disabled={ragProcessing}>
-                <Zap size={14} /> {ragProcessing ? 'Starting...' : 'Process with RAG'}
+                <Zap size={14} /> {ragProcessing ? 'Запуск...' : 'Обработать через RAG'}
               </button>
               <button className="context-item" style={styles.contextItem} onClick={() => {
                 const node = findNode(folders, contextMenu.folderId);
                 if (node) { openEditFolder(node.id, node.name, node.description); }
                 setContextMenu(null);
               }}>
-                <Edit3 size={14} /> Rename
+                <Edit3 size={14} /> Переименовать
               </button>
               <button className="context-item" style={{ ...styles.contextItem, color: 'var(--accent-danger)' }} onClick={() => {
                 const node = findNode(folders, contextMenu.folderId);
                 if (node) openDeleteConfirm('folder', node.id, node.name);
                 setContextMenu(null);
               }}>
-                <Trash2 size={14} /> Delete
+                <Trash2 size={14} /> Удалить
               </button>
             </>
           )}
@@ -537,7 +537,7 @@ export default function FoldersPage() {
                 if (file) handleDownload(file.id, file.original_name);
                 setContextMenu(null);
               }}>
-                <Download size={14} /> Download
+                <Download size={14} /> Скачать
               </button>
               <button className="context-item" style={{ ...styles.contextItem, color: 'var(--accent-danger)' }} onClick={() => {
                 const node = findNode(folders, contextMenu.folderId);
@@ -545,7 +545,7 @@ export default function FoldersPage() {
                 if (file) openDeleteConfirm('file', file.id, file.original_name);
                 setContextMenu(null);
               }}>
-                <Trash2 size={14} /> Delete
+                <Trash2 size={14} /> Удалить
               </button>
             </>
           )}
@@ -557,11 +557,11 @@ export default function FoldersPage() {
           <div style={styles.modal} onClick={(e) => e.stopPropagation()}>
             <div style={styles.modalHeader}>
               <h2 style={styles.modalTitle}>
-                {modal.type === 'create-folder' && 'Create Folder'}
-                {modal.type === 'edit-folder' && 'Edit Folder'}
-                {modal.type === 'upload-file' && 'Upload File'}
-                {modal.type === 'confirm-delete' && 'Confirm Delete'}
-                {modal.type === 'rag-status' && 'RAG Processing Status'}
+                {modal.type === 'create-folder' && 'Создать папку'}
+                {modal.type === 'edit-folder' && 'Редактировать папку'}
+                {modal.type === 'upload-file' && 'Загрузить файл'}
+                {modal.type === 'confirm-delete' && 'Подтвердите удаление'}
+                {modal.type === 'rag-status' && 'Статус обработки RAG'}
               </h2>
               <button style={styles.closeBtn} onClick={() => setModal({ type: null })}>
                 <X size={18} />
@@ -571,34 +571,34 @@ export default function FoldersPage() {
             {(modal.type === 'create-folder' || modal.type === 'edit-folder') && (
               <div style={styles.modalBody}>
                 <div style={styles.field}>
-                  <label style={styles.label}>Name</label>
+                  <label style={styles.label}>Название</label>
                   <input
                     type="text"
                     value={inputName}
                     onChange={(e) => setInputName(e.target.value)}
-                    placeholder="Folder name"
+                    placeholder="Название папки"
                     style={styles.input}
                     autoFocus
                   />
                 </div>
                 <div style={styles.field}>
-                  <label style={styles.label}>Description</label>
+                  <label style={styles.label}>Описание</label>
                   <textarea
                     value={inputDesc}
                     onChange={(e) => setInputDesc(e.target.value)}
-                    placeholder="Optional description"
+                    placeholder="Необязательное описание"
                     style={{ ...styles.input, minHeight: 80, resize: 'vertical' as const }}
                   />
                 </div>
                 <div style={styles.modalActions}>
-                  <button className="cancel-btn" style={styles.cancelBtn} onClick={() => setModal({ type: null })}>Cancel</button>
+                  <button className="cancel-btn" style={styles.cancelBtn} onClick={() => setModal({ type: null })}>Отмена</button>
                   <button
                     className="primary-btn"
                     style={styles.primaryBtn}
                     onClick={modal.type === 'create-folder' ? handleCreateFolder : handleEditFolder}
                     disabled={actionLoading || !inputName.trim()}
                   >
-                    {actionLoading ? 'Saving...' : modal.type === 'create-folder' ? 'Create' : 'Save'}
+                    {actionLoading ? 'Сохранение...' : modal.type === 'create-folder' ? 'Создать' : 'Сохранить'}
                   </button>
                 </div>
               </div>
@@ -609,7 +609,7 @@ export default function FoldersPage() {
                 <div className="drop-zone" style={styles.dropZone} onClick={() => document.getElementById('file-input')?.click()}>
                   <Upload size={32} style={{ color: 'var(--text-muted)' }} />
                   <p style={{ color: 'var(--text-secondary)', marginTop: 12 }}>
-                    {uploadingFile ? uploadingFile.name : 'Click to select a file'}
+                    {uploadingFile ? uploadingFile.name : 'Нажмите, чтобы выбрать файл'}
                   </p>
                   <input
                     id="file-input"
@@ -619,9 +619,9 @@ export default function FoldersPage() {
                   />
                 </div>
                 <div style={styles.modalActions}>
-                  <button className="cancel-btn" style={styles.cancelBtn} onClick={() => setModal({ type: null })}>Cancel</button>
+                  <button className="cancel-btn" style={styles.cancelBtn} onClick={() => setModal({ type: null })}>Отмена</button>
                   <button className="primary-btn" style={styles.primaryBtn} onClick={handleUploadFile} disabled={actionLoading || !uploadingFile}>
-                    {actionLoading ? 'Uploading...' : 'Upload'}
+                    {actionLoading ? 'Загрузка...' : 'Загрузить'}
                   </button>
                 </div>
               </div>
@@ -630,18 +630,18 @@ export default function FoldersPage() {
             {modal.type === 'confirm-delete' && (
               <div style={styles.modalBody}>
                 <p style={{ color: 'var(--text-secondary)' }}>
-                  Are you sure you want to delete <strong style={{ color: 'var(--text-primary)' }}>{modal.fileName}</strong>?
-                  {modal.target === 'folder' && ' This will also delete all subfolders and files inside.'}
+                  Вы уверены, что хотите удалить <strong style={{ color: 'var(--text-primary)' }}>{modal.fileName}</strong>?
+                  {modal.target === 'folder' && ' Это также удалит все подпапки и файлы внутри.'}
                 </p>
                 <div style={styles.modalActions}>
-                  <button className="cancel-btn" style={styles.cancelBtn} onClick={() => setModal({ type: null })}>Cancel</button>
+                  <button className="cancel-btn" style={styles.cancelBtn} onClick={() => setModal({ type: null })}>Отмена</button>
                   <button
                     className="primary-btn"
                     style={{ ...styles.primaryBtn, background: 'var(--accent-danger)' }}
                     onClick={handleDelete}
                     disabled={actionLoading}
                   >
-                    {actionLoading ? 'Deleting...' : 'Delete'}
+                    {actionLoading ? 'Удаление...' : 'Удалить'}
                   </button>
                 </div>
               </div>
@@ -650,13 +650,13 @@ export default function FoldersPage() {
             {modal.type === 'rag-status' && (
               <div style={styles.modalBody}>
                 <div style={{ marginBottom: 16 }}>
-                  <div style={{ ...styles.label, marginBottom: 4 }}>Task ID</div>
+                  <div style={{ ...styles.label, marginBottom: 4 }}>ID задачи</div>
                   <div style={{ fontSize: 13, color: 'var(--text-primary)', fontFamily: 'monospace' }}>{modal.ragTaskId}</div>
                 </div>
                 {modal.ragStatus ? (
                   <>
                     <div style={{ marginBottom: 12 }}>
-                      <div style={{ ...styles.label, marginBottom: 4 }}>Status</div>
+                      <div style={{ ...styles.label, marginBottom: 4 }}>Статус</div>
                       <span style={{
                         fontSize: 14,
                         fontWeight: 600,
@@ -671,19 +671,19 @@ export default function FoldersPage() {
                     </div>
                     {modal.ragStatus.total_files !== null && (
                       <div style={{ marginBottom: 12 }}>
-                        <div style={{ ...styles.label, marginBottom: 4 }}>Total Files</div>
+                        <div style={{ ...styles.label, marginBottom: 4 }}>Всего файлов</div>
                         <span style={{ fontSize: 14, color: 'var(--text-primary)' }}>{modal.ragStatus.total_files}</span>
                       </div>
                     )}
                     {modal.ragStatus.error && (
                       <div style={{ marginBottom: 12 }}>
-                        <div style={{ ...styles.label, marginBottom: 4 }}>Error</div>
+                        <div style={{ ...styles.label, marginBottom: 4 }}>Ошибка</div>
                         <span style={{ fontSize: 13, color: 'var(--accent-danger)' }}>{modal.ragStatus.error}</span>
                       </div>
                     )}
                     {modal.ragStatus.result && (
                       <div style={{ marginBottom: 12 }}>
-                        <div style={{ ...styles.label, marginBottom: 4 }}>Result</div>
+                        <div style={{ ...styles.label, marginBottom: 4 }}>Результат</div>
                         <pre style={{ fontSize: 12, color: 'var(--text-secondary)', background: 'var(--bg-input)', padding: 12, borderRadius: 'var(--radius-sm)', overflow: 'auto', maxHeight: 200, margin: 0 }}>
                           {JSON.stringify(modal.ragStatus.result, null, 2)}
                         </pre>
@@ -693,18 +693,18 @@ export default function FoldersPage() {
                 ) : (
                   <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '16px 0' }}>
                     <div style={styles.spinner} />
-                    <span style={{ color: 'var(--text-secondary)', fontSize: 14 }}>Fetching status...</span>
+                    <span style={{ color: 'var(--text-secondary)', fontSize: 14 }}>Получение статуса...</span>
                   </div>
                 )}
                 <div style={styles.modalActions}>
-                  <button className="cancel-btn" style={styles.cancelBtn} onClick={() => { if (ragPollRef.current) clearInterval(ragPollRef.current); setModal({ type: null }); }}>Close</button>
+                  <button className="cancel-btn" style={styles.cancelBtn} onClick={() => { if (ragPollRef.current) clearInterval(ragPollRef.current); setModal({ type: null }); }}>Закрыть</button>
                   <button
                     className="primary-btn"
                     style={styles.primaryBtn}
                     onClick={refreshRagStatus}
                     disabled={!modal.ragTaskId}
                   >
-                    <RefreshCw size={14} /> Refresh
+                    <RefreshCw size={14} /> Обновить
                   </button>
                 </div>
               </div>

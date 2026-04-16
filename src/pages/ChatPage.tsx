@@ -2,6 +2,8 @@ import { useState, useRef, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { LogOut, MessageSquare, Folder, Network, Send, Bot, User, Database, ChevronDown, ChevronUp, Trash2, Sun, Moon } from 'lucide-react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import * as chatApi from '../api/chatbot';
 
 interface ChatMessage {
@@ -59,7 +61,7 @@ export default function ChatPage() {
       const errorMsg: ChatMessage = {
         id: crypto.randomUUID(),
         role: 'assistant',
-        content: 'An error occurred while processing your request. Please try again.',
+        content: 'Произошла ошибка при обработке запроса. Пожалуйста, попробуйте ещё раз.',
         timestamp: new Date(),
       };
       setMessages((prev) => [...prev, errorMsg]);
@@ -104,20 +106,20 @@ export default function ChatPage() {
           <div style={styles.headerLogo}>
             <MessageSquare size={22} />
           </div>
-          <h1 style={styles.headerTitle}>Graph Chatbot</h1>
+          <h1 style={styles.headerTitle}>Графовый чат-бот</h1>
         </div>
         <div style={styles.headerRight}>
           <a href="/" style={styles.navLink}>
-            <Folder size={16} /> Folders
+            <Folder size={16} /> Папки
           </a>
           <a href="/graph" style={styles.navLink}>
-            <Network size={16} /> Graph
+            <Network size={16} /> Граф
           </a>
           <span style={styles.userName}>{user?.full_name || user?.username}</span>
-          <button onClick={toggleTheme} style={styles.themeBtn} title={theme === 'dark' ? 'Light mode' : 'Dark mode'}>
+          <button onClick={toggleTheme} style={styles.themeBtn} title={theme === 'dark' ? 'Светлая тема' : 'Тёмная тема'}>
             {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
           </button>
-          <button onClick={logout} className="logout-btn" style={styles.logoutBtn} title="Sign out">
+          <button onClick={logout} className="logout-btn" style={styles.logoutBtn} title="Выйти">
             <LogOut size={18} />
           </button>
         </div>
@@ -130,15 +132,15 @@ export default function ChatPage() {
               <div style={styles.emptyIcon}>
                 <Bot size={48} />
               </div>
-              <h2 style={styles.emptyTitle}>Ask about your Knowledge Graph</h2>
+              <h2 style={styles.emptyTitle}>Задайте вопрос о вашем графе знаний</h2>
               <p style={styles.emptyDesc}>
-                Query your Neo4j database using natural language. I'll translate your questions into Cypher queries and return the answers.
+                Отправляйте запросы к базе данных Neo4j на естественном языке. Я переведу ваши вопросы в Cypher-запросы и верну ответы.
               </p>
               <div style={styles.suggestions}>
                 {[
-                  'What entity types exist in the graph?',
-                  'Show me all nodes related to contracts',
-                  'How many documents are stored?',
+                  'Какие типы сущностей есть в графе?',
+                  'Покажите все узлы, связанные с договорами',
+                  'Сколько документов хранится?',
                 ].map((suggestion) => (
                   <button
                     key={suggestion}
@@ -172,7 +174,15 @@ export default function ChatPage() {
                     ...(msg.role === 'user' ? styles.userBubble : styles.assistantBubble),
                   }}
                 >
-                  <div style={styles.messageContent}>{msg.content}</div>
+                  <div className="markdown-body" style={styles.messageContent}>
+                    {msg.role === 'assistant' ? (
+                      <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                        {msg.content}
+                      </ReactMarkdown>
+                    ) : (
+                      msg.content
+                    )}
+                  </div>
 
                   {msg.role === 'assistant' && msg.cypher && (
                     <div style={styles.cypherSection}>
@@ -181,9 +191,9 @@ export default function ChatPage() {
                         onClick={() => toggleCypher(msg.id)}
                       >
                         <Database size={12} />
-                        <span>Cypher Query</span>
+                        <span>Cypher-запрос</span>
                         {msg.resultCount !== undefined && (
-                          <span style={styles.resultBadge}>{msg.resultCount} results</span>
+                          <span style={styles.resultBadge}>{msg.resultCount} рез.</span>
                         )}
                         {expandedCypher.has(msg.id) ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
                       </button>
@@ -222,8 +232,8 @@ export default function ChatPage() {
           </div>
 
           {messages.length > 0 && (
-            <button style={styles.clearBtn} onClick={clearChat} title="Clear chat">
-              <Trash2 size={14} /> Clear
+            <button style={styles.clearBtn} onClick={clearChat} title="Очистить чат">
+               <Trash2 size={14} /> Очистить
             </button>
           )}
         </div>
@@ -236,7 +246,7 @@ export default function ChatPage() {
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Ask a question about your knowledge graph..."
+            placeholder="Задайте вопрос о вашем графе знаний..."
             style={styles.textInput}
             rows={1}
             disabled={loading}
@@ -447,7 +457,6 @@ const styles: Record<string, React.CSSProperties> = {
   messageContent: {
     fontSize: 14,
     lineHeight: 1.6,
-    whiteSpace: 'pre-wrap' as const,
     wordBreak: 'break-word' as const,
   },
   cypherSection: {
