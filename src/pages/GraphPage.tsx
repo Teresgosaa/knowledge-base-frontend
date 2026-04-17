@@ -889,7 +889,7 @@ export default function GraphPage() {
       />
       {graphData && (
         <div style={styles.graphLegend}>
-          <span style={{ color: 'var(--text-secondary)', fontSize: 12, fontWeight: 600 }}>Легенда:</span>
+          <span style={{ color: 'var(--text-secondary)', fontSize: 10, fontWeight: 600 }}>Легенда:</span>
           {legendItems.map((et) => {
             const isActive = legendFilter.size === 0 || legendFilter.has(et);
             return (
@@ -913,22 +913,22 @@ export default function GraphPage() {
                 style={{
                   display: 'flex',
                   alignItems: 'center',
-                  gap: 4,
+                  gap: 2,
                   cursor: 'pointer',
                   opacity: isActive ? 1 : 0.35,
                   transition: 'opacity 0.15s',
                   userSelect: 'none' as const,
                 }}
               >
-                <div style={{ width: 10, height: 10, borderRadius: 2, background: getNodeColor([et], colorMap) }} />
-                <span style={{ color: 'var(--text-secondary)', fontSize: 11 }}>{entityTypeMapping[et] || et}</span>
+                <div style={{ width: 7, height: 7, borderRadius: 2, background: getNodeColor([et], colorMap) }} />
+                <span style={{ color: 'var(--text-secondary)', fontSize: 9 }}>{entityTypeMapping[et] || et}</span>
               </div>
             );
           })}
           {legendFilter.size > 0 && (
             <button
               onClick={() => setLegendFilter(new Set())}
-              style={{ background: 'none', border: 'none', color: 'var(--accent-primary)', fontSize: 11, cursor: 'pointer', padding: 0 }}
+              style={{ background: 'none', border: 'none', color: 'var(--accent-primary)', fontSize: 9, cursor: 'pointer', padding: 0 }}
             >
               Сбросить
             </button>
@@ -1464,13 +1464,13 @@ const styles: Record<string, React.CSSProperties> = {
     right: 12,
     display: 'flex',
     flexDirection: 'column',
-    gap: 4,
+    gap: 2,
     background: 'var(--bg-card)',
     border: '1px solid var(--border-primary)',
     borderRadius: 'var(--radius-sm)',
-    padding: '8px 12px',
+    padding: '4px 6px',
     zIndex: 10,
-    maxHeight: 'calc(100vh - 24px)',
+    maxHeight: 400,
     overflowY: 'auto',
   },
   graphStats: {

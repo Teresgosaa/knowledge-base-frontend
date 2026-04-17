@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
-import { LogOut, MessageSquare, Folder, Network, Send, Bot, User, Database, ChevronDown, ChevronUp, Trash2, Sun, Moon } from 'lucide-react';
+import { LogOut, MessageSquare, Folder, Network, Send, Bot, User, Database, ChevronDown, ChevronUp, Trash2, Sun, Moon, Cpu, BookOpen } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import * as chatApi from '../api/chatbot';
@@ -12,6 +12,7 @@ interface ChatMessage {
   content: string;
   cypher?: string | null;
   resultCount?: number;
+  retrievalMode?: chatApi.RetrievalMode;
   timestamp: Date;
 }
 
@@ -22,6 +23,7 @@ export default function ChatPage() {
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [expandedCypher, setExpandedCypher] = useState<Set<string>>(new Set());
+  const [retrievalMode, setRetrievalMode] = useState<chatApi.RetrievalMode>('graph_qa');
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -45,7 +47,7 @@ export default function ChatPage() {
     setLoading(true);
 
     try {
-      const response = await chatApi.sendChatQuery({ question });
+      const response = await chatApi.sendChatQuery({ question, retrieval_mode: retrievalMode });
 
       const assistantMsg: ChatMessage = {
         id: crypto.randomUUID(),
@@ -53,6 +55,7 @@ export default function ChatPage() {
         content: response.answer,
         cypher: response.cypher,
         resultCount: response.result_count,
+        retrievalMode: response.retrieval_mode,
         timestamp: new Date(),
       };
 
@@ -107,6 +110,28 @@ export default function ChatPage() {
             <MessageSquare size={22} />
           </div>
           <h1 style={styles.headerTitle}>Графовый чат-бот</h1>
+          <div style={styles.modeToggle}>
+            <button
+              style={{
+                ...styles.modeBtn,
+                ...(retrievalMode === 'graph_qa' ? styles.modeBtnActive : {}),
+              }}
+              onClick={() => setRetrievalMode('graph_qa')}
+              title="Cypher-запросы к Neo4j"
+            >
+              <Database size={14} /> Graph QA
+            </button>
+            <button
+              style={{
+                ...styles.modeBtn,
+                ...(retrievalMode === 'rag_anything' ? styles.modeBtnActive : {}),
+              }}
+              onClick={() => setRetrievalMode('rag_anything')}
+              title="RAG Anything — retrieval из LightRAG"
+            >
+              <BookOpen size={14} /> RAG Anything
+            </button>
+          </div>
         </div>
         <div style={styles.headerRight}>
           <a href="/" style={styles.navLink}>
@@ -132,16 +157,29 @@ export default function ChatPage() {
               <div style={styles.emptyIcon}>
                 <Bot size={48} />
               </div>
-              <h2 style={styles.emptyTitle}>Задайте вопрос о вашем графе знаний</h2>
+              <h2 style={styles.emptyTitle}>
+                {retrievalMode === 'graph_qa'
+                  ? 'Задайте вопрос о вашем графе знаний'
+                  : 'Задайте вопрос по документам'}
+              </h2>
               <p style={styles.emptyDesc}>
-                Отправляйте запросы к базе данных Neo4j на естественном языке. Я переведу ваши вопросы в Cypher-запросы и верну ответы.
+                {retrievalMode === 'graph_qa'
+                  ? 'Отправляйте запросы к базе данных Neo4j на естественном языке. Я переведу ваши вопросы в Cypher-запросы и верну ответы.'
+                  : 'Используйте RAG Anything для поиска ответов в обработанных документах с помощью LightRAG.'}
               </p>
               <div style={styles.suggestions}>
-                {[
-                  'Какие типы сущностей есть в графе?',
-                  'Покажите все узлы, связанные с договорами',
-                  'Сколько документов хранится?',
-                ].map((suggestion) => (
+                {(retrievalMode === 'graph_qa'
+                  ? [
+                      'Какие типы сущностей есть в графе?',
+                      'Покажите все узлы, связанные с договорами',
+                      'Сколько документов хранится?',
+                    ]
+                  : [
+                      'Какие материалы поставляются по договорам?',
+                      'Перечислите основных поставщиков',
+                      'Какие условия оплаты указаны в документах?',
+                    ]
+                ).map((suggestion) => (
                   <button
                     key={suggestion}
                     style={styles.suggestionBtn}
@@ -246,7 +284,7 @@ export default function ChatPage() {
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Задайте вопрос о вашем графе знаний..."
+            placeholder={retrievalMode === 'graph_qa' ? 'Задайте вопрос о вашем графе знаний...' : 'Задайте вопрос по документам...'}
             style={styles.textInput}
             rows={1}
             disabled={loading}
@@ -288,7 +326,32 @@ const styles: Record<string, React.CSSProperties> = {
     display: 'flex',
     alignItems: 'center',
     gap: 12,
-    minWidth: 200,
+  },
+  modeToggle: {
+    display: 'flex',
+    gap: 4,
+    background: 'var(--bg-tertiary)',
+    borderRadius: 'var(--radius-sm)',
+    padding: 3,
+  },
+  modeBtn: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 5,
+    padding: '5px 10px',
+    border: 'none',
+    borderRadius: 'var(--radius-sm)',
+    background: 'transparent',
+    color: 'var(--text-muted)',
+    fontSize: 12,
+    fontWeight: 500,
+    cursor: 'pointer',
+    transition: 'all var(--transition)',
+  },
+  modeBtnActive: {
+    background: 'var(--bg-card)',
+    color: 'var(--text-primary)',
+    boxShadow: '0 1px 3px rgba(0,0,0,0.1)',
   },
   headerLogo: {
     width: 36,

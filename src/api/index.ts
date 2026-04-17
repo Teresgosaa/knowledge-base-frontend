@@ -18,4 +18,4 @@ export type {
 export { processFolder, getTaskStatus } from './ragAnything';
 export type { ProcessRequest, ProcessResponse, TaskStatusResponse } from './ragAnything';
 export { sendChatQuery } from './chatbot';
-export type { ChatRequest, ChatResponse } from './chatbot';
+export type { ChatRequest, ChatResponse, RetrievalMode } from './chatbot';
