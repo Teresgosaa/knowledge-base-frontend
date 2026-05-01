@@ -1,11 +1,12 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { Link } from 'react-router-dom';
 import '../styles/hover.css';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import {
   FolderPlus, LogOut, Folder, FileText, ChevronRight, ChevronDown,
   Upload, Download, Trash2, Edit3, X, Plus, Search, Network, Zap, RefreshCw, MessageSquare,
-  Sun, Moon,
+  Sun, Moon, ShieldCheck, Clock,
 } from 'lucide-react';
 import * as api from '../api';
 
@@ -46,6 +47,16 @@ export default function FoldersPage() {
   const [selectedFolderId, setSelectedFolderId] = useState<number | null>(null);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; folderId: number; type: 'folder' | 'file'; fileId?: number } | null>(null);
   const [ragProcessing, setRagProcessing] = useState(false);
+  const [visionFolders, setVisionFolders] = useState<Set<number>>(new Set());
+
+  const toggleVision = (folderId: number) => {
+    setVisionFolders(prev => {
+      const next = new Set(prev);
+      if (next.has(folderId)) next.delete(folderId);
+      else next.add(folderId);
+      return next;
+    });
+  };
   const ragPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const loadChildren = useCallback(async (parentId: number | null): Promise<FolderNode[]> => {
@@ -274,7 +285,7 @@ export default function FoldersPage() {
   const handleRagProcess = async (folderId: number) => {
     setRagProcessing(true);
     try {
-      const res = await api.processFolder({ folder_id: folderId });
+      const res = await api.processFolder({ folder_id: folderId, use_vision: visionFolders.has(folderId) });
       setModal({ type: 'rag-status', ragTaskId: res.task_id, ragStatus: null });
       pollRagStatus(res.task_id);
     } catch {
@@ -346,7 +357,7 @@ export default function FoldersPage() {
         <Folder size={18} style={{ color: node.expanded ? 'var(--accent-secondary)' : 'var(--text-muted)', flexShrink: 0 }} />
         <span style={styles.folderName}>{node.name}</span>
         {node.description && <span style={styles.folderDesc}>{node.description}</span>}
-        <div style={styles.folderActions}>
+        <div className="folder-actions" style={styles.folderActions}>
           <button
             className="icon-btn-small"
             style={styles.iconBtnSmall}
@@ -365,8 +376,16 @@ export default function FoldersPage() {
           </button>
           <button
             className="icon-btn-small"
+            style={{ ...styles.iconBtnSmall, color: visionFolders.has(node.id) ? 'var(--accent-warning, #f59e0b)' : 'var(--text-muted)' }}
+            title={visionFolders.has(node.id) ? 'Vision включён (медленно, с изображениями)' : 'Vision выключен (быстро, только текст)'}
+            onClick={(e) => { e.stopPropagation(); toggleVision(node.id); }}
+          >
+            <Clock size={14} />
+          </button>
+          <button
+            className="icon-btn-small"
             style={{ ...styles.iconBtnSmall, color: 'var(--accent-secondary)' }}
-            title="Обработать через RAG"
+            title={`Обработать через RAG ${visionFolders.has(node.id) ? '(Vision)' : '(Fast)'}`}
             onClick={(e) => { e.stopPropagation(); handleRagProcess(node.id); }}
             disabled={ragProcessing}
           >
@@ -450,12 +469,15 @@ export default function FoldersPage() {
           </div>
         </div>
         <div style={styles.headerRight}>
-          <a href="/graph" style={{ color: 'var(--text-secondary)', fontSize: 13, display: 'flex', alignItems: 'center', gap: 6, textDecoration: 'none' }}>
+          <Link to="/graph" style={{ color: 'var(--text-secondary)', fontSize: 13, display: 'flex', alignItems: 'center', gap: 6, textDecoration: 'none' }}>
             <Network size={16} /> Граф
-          </a>
-          <a href="/chat" style={{ color: 'var(--text-secondary)', fontSize: 13, display: 'flex', alignItems: 'center', gap: 6, textDecoration: 'none' }}>
+          </Link>
+          <Link to="/chat" style={{ color: 'var(--text-secondary)', fontSize: 13, display: 'flex', alignItems: 'center', gap: 6, textDecoration: 'none' }}>
             <MessageSquare size={16} /> Чат
-          </a>
+          </Link>
+          <Link to="/validator" style={{ color: 'var(--text-secondary)', fontSize: 13, display: 'flex', alignItems: 'center', gap: 6, textDecoration: 'none' }}>
+            <ShieldCheck size={16} /> Проверка
+          </Link>
           <span style={styles.userName}>{user?.full_name || user?.username}</span>
           <button onClick={toggleTheme} style={styles.themeBtn} title={theme === 'dark' ? 'Светлая тема' : 'Тёмная тема'}>
             {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}

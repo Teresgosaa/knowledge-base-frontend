@@ -2,6 +2,7 @@ import api from './client';
 
 export interface ProcessRequest {
   folder_id: number;
+  use_vision?: boolean;
 }
 
 export interface ProcessResponse {

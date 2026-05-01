@@ -1,31 +1,49 @@
 import { useState, useRef, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
-import { LogOut, MessageSquare, Folder, Network, Send, Bot, User, Database, ChevronDown, ChevronUp, Trash2, Sun, Moon, Cpu, BookOpen } from 'lucide-react';
+import { useChat } from '../context/ChatContext';
+import { LogOut, MessageSquare, Folder, Network, Send, Bot, User, Database, ChevronDown, ChevronUp, Trash2, Sun, Moon, BookOpen, Layers, FileText, ShieldCheck } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import * as chatApi from '../api/chatbot';
-
-interface ChatMessage {
-  id: string;
-  role: 'user' | 'assistant';
-  content: string;
-  cypher?: string | null;
-  resultCount?: number;
-  retrievalMode?: chatApi.RetrievalMode;
-  timestamp: Date;
-}
+import { getFolders } from '../api/folders';
+import { getFiles } from '../api/files';
+import type { FolderResponse } from '../api/folders';
+import type { FileResponse } from '../api/files';
 
 export default function ChatPage() {
   const { user, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const { messages, retrievalMode, loading, selectedDocumentId, selectedDocumentName, setSelectedDocument, setSelectedFolderId: setFilterFolderId, setRetrievalMode, sendMessage, clearChat } = useChat();
   const [input, setInput] = useState('');
-  const [loading, setLoading] = useState(false);
   const [expandedCypher, setExpandedCypher] = useState<Set<string>>(new Set());
-  const [retrievalMode, setRetrievalMode] = useState<chatApi.RetrievalMode>('graph_qa');
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+
+  const [folders, setFolders] = useState<FolderResponse[]>([]);
+  const [files, setFiles] = useState<FileResponse[]>([]);
+  const [selectedFolderId, setSelectedFolderId] = useState<number | null>(null);
+
+  useEffect(() => {
+    getFolders(null).then(setFolders).catch(() => {});
+  }, []);
+
+  const handleFolderChange = async (folderId: number | null) => {
+    setSelectedFolderId(folderId);
+    setFilterFolderId(folderId);
+    setFiles([]);
+    setSelectedDocument(null, null);
+    if (folderId) {
+      const f = await getFiles(folderId).catch(() => [] as FileResponse[]);
+      setFiles(f);
+    }
+  };
+
+  const handleFileChange = (fileId: number | null) => {
+    if (!fileId) { setSelectedDocument(null, null); return; }
+    const file = files.find((f) => f.id === fileId);
+    if (file) setSelectedDocument(file.s3_key, file.original_name);
+  };
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -34,44 +52,9 @@ export default function ChatPage() {
   const handleSend = async () => {
     const question = input.trim();
     if (!question || loading) return;
-
-    const userMsg: ChatMessage = {
-      id: crypto.randomUUID(),
-      role: 'user',
-      content: question,
-      timestamp: new Date(),
-    };
-
-    setMessages((prev) => [...prev, userMsg]);
     setInput('');
-    setLoading(true);
-
-    try {
-      const response = await chatApi.sendChatQuery({ question, retrieval_mode: retrievalMode });
-
-      const assistantMsg: ChatMessage = {
-        id: crypto.randomUUID(),
-        role: 'assistant',
-        content: response.answer,
-        cypher: response.cypher,
-        resultCount: response.result_count,
-        retrievalMode: response.retrieval_mode,
-        timestamp: new Date(),
-      };
-
-      setMessages((prev) => [...prev, assistantMsg]);
-    } catch {
-      const errorMsg: ChatMessage = {
-        id: crypto.randomUUID(),
-        role: 'assistant',
-        content: 'Произошла ошибка при обработке запроса. Пожалуйста, попробуйте ещё раз.',
-        timestamp: new Date(),
-      };
-      setMessages((prev) => [...prev, errorMsg]);
-    } finally {
-      setLoading(false);
-      inputRef.current?.focus();
-    }
+    await sendMessage(question);
+    inputRef.current?.focus();
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -93,8 +76,8 @@ export default function ChatPage() {
     });
   };
 
-  const clearChat = () => {
-    setMessages([]);
+  const handleClearChat = () => {
+    clearChat();
     setExpandedCypher(new Set());
   };
 
@@ -131,15 +114,25 @@ export default function ChatPage() {
             >
               <BookOpen size={14} /> RAG Anything
             </button>
+            <button
+              style={{
+                ...styles.modeBtn,
+                ...(retrievalMode === 'hybrid' ? styles.modeBtnActive : {}),
+              }}
+              onClick={() => setRetrievalMode('hybrid')}
+              title="Hybrid — граф + векторный поиск"
+            >
+              <Layers size={14} /> Hybrid
+            </button>
           </div>
         </div>
         <div style={styles.headerRight}>
-          <a href="/" style={styles.navLink}>
+          <Link to="/" style={styles.navLink}>
             <Folder size={16} /> Папки
-          </a>
-          <a href="/graph" style={styles.navLink}>
+          </Link>
+          <Link to="/graph" style={styles.navLink}>
             <Network size={16} /> Граф
-          </a>
+          </Link>
           <span style={styles.userName}>{user?.full_name || user?.username}</span>
           <button onClick={toggleTheme} style={styles.themeBtn} title={theme === 'dark' ? 'Светлая тема' : 'Тёмная тема'}>
             {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
@@ -149,6 +142,37 @@ export default function ChatPage() {
           </button>
         </div>
       </header>
+
+      {/* Document selector */}
+      <div style={styles.docSelector}>
+        <FileText size={14} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+        <select
+          style={styles.docSelect}
+          value={selectedFolderId ?? ''}
+          onChange={(e) => handleFolderChange(e.target.value ? Number(e.target.value) : null)}
+        >
+          <option value="">Выберите папку...</option>
+          {folders.map((f) => (
+            <option key={f.id} value={f.id}>{f.name}</option>
+          ))}
+        </select>
+        <select
+          style={styles.docSelect}
+          value={files.find((f) => f.s3_key === selectedDocumentId)?.id ?? ''}
+          onChange={(e) => handleFileChange(e.target.value ? Number(e.target.value) : null)}
+          disabled={files.length === 0}
+        >
+          <option value="">Выберите файл...</option>
+          {files.map((f) => (
+            <option key={f.id} value={f.id}>{f.original_name}</option>
+          ))}
+        </select>
+        {selectedDocumentName && (
+          <span style={{ fontSize: 12, color: 'var(--accent-secondary)', display: 'flex', alignItems: 'center', gap: 4 }}>
+            <ShieldCheck size={12} /> {selectedDocumentName}
+          </span>
+        )}
+      </div>
 
       <main style={styles.main}>
         <div style={styles.chatContainer}>
@@ -160,12 +184,16 @@ export default function ChatPage() {
               <h2 style={styles.emptyTitle}>
                 {retrievalMode === 'graph_qa'
                   ? 'Задайте вопрос о вашем графе знаний'
-                  : 'Задайте вопрос по документам'}
+                  : retrievalMode === 'rag_anything'
+                  ? 'Задайте вопрос по документам'
+                  : 'Гибридный поиск по графу и документам'}
               </h2>
               <p style={styles.emptyDesc}>
                 {retrievalMode === 'graph_qa'
                   ? 'Отправляйте запросы к базе данных Neo4j на естественном языке. Я переведу ваши вопросы в Cypher-запросы и верну ответы.'
-                  : 'Используйте RAG Anything для поиска ответов в обработанных документах с помощью LightRAG.'}
+                  : retrievalMode === 'rag_anything'
+                  ? 'Используйте RAG Anything для поиска ответов в обработанных документах с помощью LightRAG.'
+                  : 'Поиск одновременно по графу знаний (Neo4j) и векторной базе (Qdrant). Даёт наиболее полный ответ.'}
               </p>
               <div style={styles.suggestions}>
                 {(retrievalMode === 'graph_qa'
@@ -174,10 +202,16 @@ export default function ChatPage() {
                       'Покажите все узлы, связанные с договорами',
                       'Сколько документов хранится?',
                     ]
-                  : [
+                  : retrievalMode === 'rag_anything'
+                  ? [
                       'Какие материалы поставляются по договорам?',
                       'Перечислите основных поставщиков',
                       'Какие условия оплаты указаны в документах?',
+                    ]
+                  : [
+                      'Какой тариф по маршруту Москва — Екатеринбург?',
+                      'Кто является сторонами договора?',
+                      'Какие условия расторжения договора?',
                     ]
                 ).map((suggestion) => (
                   <button
@@ -222,6 +256,30 @@ export default function ChatPage() {
                     )}
                   </div>
 
+                  {msg.role === 'assistant' && msg.sources && (
+                    <div style={styles.cypherSection}>
+                      <button
+                        style={styles.cypherToggle}
+                        onClick={() => toggleCypher(msg.id + '_sources')}
+                      >
+                        <Layers size={12} />
+                        <span>Источники</span>
+                        <span style={{...styles.resultBadge, background: msg.sources.graph_used ? 'var(--accent-primary)' : 'var(--bg-tertiary)', color: '#fff', opacity: msg.sources.graph_used ? 1 : 0.4}}>Граф</span>
+                        <span style={{...styles.resultBadge, background: msg.sources.vector_used ? 'var(--accent-secondary)' : 'var(--bg-tertiary)', color: '#fff', opacity: msg.sources.vector_used ? 1 : 0.4}}>Вектор</span>
+                        {expandedCypher.has(msg.id + '_sources') ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                      </button>
+                      {expandedCypher.has(msg.id + '_sources') && (
+                        <div style={{fontSize: 12, color: 'var(--text-secondary)', marginTop: 8, display: 'flex', flexDirection: 'column', gap: 6}}>
+                          <div><strong>Граф (Neo4j):</strong> {msg.sources.graph_used ? `найдено ${msg.sources.graph_result_count} записей` : 'нет данных'}</div>
+                          <div><strong>Вектор (Qdrant):</strong> {msg.sources.vector_used ? 'найдены релевантные фрагменты' : 'нет данных'}</div>
+                          {msg.sources.vector_context && (
+                            <pre style={{...styles.cypherCode, color: 'var(--text-secondary)', marginTop: 4}}>{msg.sources.vector_context}</pre>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   {msg.role === 'assistant' && msg.cypher && (
                     <div style={styles.cypherSection}>
                       <button
@@ -241,7 +299,16 @@ export default function ChatPage() {
                     </div>
                   )}
 
-                  <div style={styles.messageTime}>{formatTime(msg.timestamp)}</div>
+                  <div style={styles.messageTime}>
+                    {formatTime(msg.timestamp)}
+                    {msg.role === 'assistant' && msg.tokens && (
+                      <span style={styles.tokenInfo}>
+                        {msg.tokens.total === 0
+                          ? ' · из кэша'
+                          : ` · ${msg.tokens.total.toLocaleString()} токенов (${msg.tokens.prompt.toLocaleString()} + ${msg.tokens.completion.toLocaleString()})`}
+                      </span>
+                    )}
+                  </div>
                 </div>
                 {msg.role === 'user' && (
                   <div style={styles.avatarUser}>
@@ -270,7 +337,7 @@ export default function ChatPage() {
           </div>
 
           {messages.length > 0 && (
-            <button style={styles.clearBtn} onClick={clearChat} title="Очистить чат">
+            <button style={styles.clearBtn} onClick={handleClearChat} title="Очистить чат">
                <Trash2 size={14} /> Очистить
             </button>
           )}
@@ -567,6 +634,11 @@ const styles: Record<string, React.CSSProperties> = {
     marginTop: 6,
     textAlign: 'right' as const,
   },
+  tokenInfo: {
+    fontSize: 10,
+    color: 'var(--text-muted)',
+    opacity: 0.7,
+  },
   typingIndicator: {
     display: 'flex',
     gap: 4,
@@ -620,6 +692,25 @@ const styles: Record<string, React.CSSProperties> = {
   },
   sendBtnDisabled: {
     opacity: 0.5,
+  },
+  docSelector: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 8,
+    padding: '8px 24px',
+    borderBottom: '1px solid var(--border-primary)',
+    background: 'var(--bg-secondary)',
+    flexShrink: 0,
+    flexWrap: 'wrap' as const,
+  },
+  docSelect: {
+    padding: '5px 10px',
+    background: 'var(--bg-input)',
+    border: '1px solid var(--border-primary)',
+    borderRadius: 'var(--radius-sm)',
+    color: 'var(--text-primary)',
+    fontSize: 13,
+    cursor: 'pointer',
   },
   clearBtn: {
     position: 'absolute' as const,

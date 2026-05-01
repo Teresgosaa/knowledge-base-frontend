@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import {
@@ -86,7 +87,7 @@ const NODE_TITLE_FONT = 'bold 12px Inter, system-ui, sans-serif';
 const ARROW_SIZE = 8;
 
 function getNodeName(node: { properties?: Record<string, unknown>; id: string }): string {
-  const raw = (node.properties?.name || node.properties?.title || node.properties?.clause_id || node.properties?.id || node.id) as string;
+  const raw = (node.properties?.entity_id || node.properties?.name || node.properties?.title || node.properties?.clause_id || node.properties?.id || node.id) as string;
   return String(raw);
 }
 
@@ -123,7 +124,7 @@ export default function GraphPage() {
   const { user, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const [viewMode, setViewMode] = useState<ViewMode>('graph');
-  const [dataSource, setDataSource] = useState<DataSource>('layered');
+  const [dataSource, setDataSource] = useState<DataSource>('flat');
   const [entityTypes, setEntityTypes] = useState<string[]>([]);
   const [entityTypeMapping, setEntityTypeMapping] = useState<Record<string, string>>({});
   const [docIds, setDocIds] = useState<string[]>([]);
@@ -447,16 +448,17 @@ export default function GraphPage() {
       const midY = (startY + endY) / 2;
       ctx.save();
       ctx.translate(midX, midY);
-      let angle = Math.atan2(dy, dx);
+      let angle = Math.atan2(endY - startY, endX - startX);
       if (angle > Math.PI / 2 || angle < -Math.PI / 2) {
         angle += Math.PI;
       }
       ctx.rotate(angle);
+      const edgeLabelText = (edge.properties as Record<string, unknown>)?.keywords as string || edge.type;
       ctx.fillStyle = edgeLabel;
       ctx.font = '10px Inter, system-ui, sans-serif';
       ctx.textAlign = 'center';
-      ctx.textBaseline = 'bottom';
-      ctx.fillText(edge.type, 0, -5);
+      ctx.textBaseline = 'middle';
+      ctx.fillText(edgeLabelText, 0, -8);
       ctx.restore();
     }
 
@@ -1022,12 +1024,12 @@ export default function GraphPage() {
           <h1 style={styles.headerTitle}>Граф знаний</h1>
         </div>
         <div style={styles.headerRight}>
-          <a href="/" style={{ color: 'var(--text-secondary)', fontSize: 13, display: 'flex', alignItems: 'center', gap: 6, textDecoration: 'none' }}>
+          <Link to="/" style={{ color: 'var(--text-secondary)', fontSize: 13, display: 'flex', alignItems: 'center', gap: 6, textDecoration: 'none' }}>
             <Folder size={16} /> Папки
-          </a>
-          <a href="/chat" style={{ color: 'var(--text-secondary)', fontSize: 13, display: 'flex', alignItems: 'center', gap: 6, textDecoration: 'none' }}>
+          </Link>
+          <Link to="/chat" style={{ color: 'var(--text-secondary)', fontSize: 13, display: 'flex', alignItems: 'center', gap: 6, textDecoration: 'none' }}>
             <MessageSquare size={16} /> Чат
-          </a>
+          </Link>
           <span style={styles.userName}>{user?.full_name || user?.username}</span>
           <button onClick={toggleTheme} style={styles.logoutBtn} title={theme === 'dark' ? 'Светлая тема' : 'Тёмная тема'}>
             {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
